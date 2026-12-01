@@ -20,7 +20,7 @@ impl PongGame {
     }
 
     fn update_left_paddle(&mut self, ctx: &GameContext, paddle: EntityId) -> f32 {
-        self.move_paddle(ctx, paddle, -PADDLE_X, paddle_dy(self.tong_stick(ctx, Side::Left).y))
+        self.move_paddle(ctx, paddle, Side::Left, -PADDLE_X, paddle_dy(self.tong_stick(ctx, Side::Left).y))
     }
 
     fn update_right_paddle(&mut self, ctx: &GameContext, paddle: EntityId) -> f32 {
@@ -29,7 +29,7 @@ impl PongGame {
         } else {
             paddle_dy(self.tong_stick(ctx, Side::Right).y)
         };
-        self.move_paddle(ctx, paddle, PADDLE_X, dy)
+        self.move_paddle(ctx, paddle, Side::Right, PADDLE_X, dy)
     }
 
     /// Whether the CPU plays this tong: in single player the right tong is the AI's,
@@ -72,11 +72,18 @@ impl PongGame {
         }
     }
 
-    fn move_paddle(&mut self, ctx: &GameContext, paddle: EntityId, x: f32, dy: f32) -> f32 {
-        let y = entity_y(ctx.world, paddle);
-        let new_y = (y + dy * ctx.delta_time).clamp(-PADDLE_MAX_Y, PADDLE_MAX_Y);
+    fn move_paddle(&mut self, ctx: &GameContext, paddle: EntityId, side: Side, x: f32, dy: f32) -> f32 {
+        let body_y = entity_y(ctx.world, paddle);
+        let target_y = if body_y == self.playfield.paddle_body_y(side) {
+            self.playfield.paddle_target_y(side)
+        } else {
+            body_y
+        };
+        let new_y = (target_y + dy * ctx.delta_time).clamp(-PADDLE_MAX_Y, PADDLE_MAX_Y);
+        self.playfield.set_paddle_target_y(side, new_y);
+        self.playfield.set_paddle_body_y(side, body_y);
         self.physics.set_kinematic_target(paddle, Vec2::new(x, new_y), 0.0);
-        if ctx.delta_time > 0.0 { (new_y - y) / ctx.delta_time } else { 0.0 }
+        if ctx.delta_time > 0.0 { (new_y - target_y) / ctx.delta_time } else { 0.0 }
     }
 }
 

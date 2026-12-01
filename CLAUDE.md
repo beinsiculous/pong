@@ -202,7 +202,7 @@ the beat and the telemetry. The constants are in `src/constants.rs`, the tests i
   detector; an actual reversal during cooldown is consumed, never queued for later.
   A command becomes an onset/reversal only when physics produces travel.
 - **The sources' lifecycle**: the two tongs are spawned once in `init` and never despawned —
-  `start_game` moves them and resets their jaws — and no scene is loaded, so nothing in Tong
+  `start_game` resets their jaws — and no scene is loaded, so nothing in Tong
   ends a source, by construction; the editor's world replacement on Stop flushes them all.
 - **A match start decides by the song in the slot** (`GameMusic::restart`, from `start_match`):
   none → Tong's is requested again; Tong's own, compared as the whole joined path → back to

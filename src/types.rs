@@ -248,6 +248,12 @@ pub(crate) struct Playfield {
     pub(crate) backdrop: Option<EntityId>,
     pub(crate) left_paddle: Option<EntityId>,
     pub(crate) right_paddle: Option<EntityId>,
+    /// Commanded paddle positions, including travel a fixed physics step has not consumed yet.
+    pub(crate) left_paddle_target_y: f32,
+    pub(crate) right_paddle_target_y: f32,
+    /// Body positions observed at those commands; a mismatch adopts an external body move.
+    pub(crate) left_paddle_body_y: f32,
+    pub(crate) right_paddle_body_y: f32,
     pub(crate) left_grill: Option<EntityId>,
     pub(crate) right_grill: Option<EntityId>,
     pub(crate) left_goal: Option<EntityId>,
@@ -260,6 +266,34 @@ impl Playfield {
         match side {
             Side::Left => self.left_paddle,
             Side::Right => self.right_paddle,
+        }
+    }
+
+    pub(crate) fn paddle_target_y(&self, side: Side) -> f32 {
+        match side {
+            Side::Left => self.left_paddle_target_y,
+            Side::Right => self.right_paddle_target_y,
+        }
+    }
+
+    pub(crate) fn set_paddle_target_y(&mut self, side: Side, target_y: f32) {
+        match side {
+            Side::Left => self.left_paddle_target_y = target_y,
+            Side::Right => self.right_paddle_target_y = target_y,
+        }
+    }
+
+    pub(crate) fn paddle_body_y(&self, side: Side) -> f32 {
+        match side {
+            Side::Left => self.left_paddle_body_y,
+            Side::Right => self.right_paddle_body_y,
+        }
+    }
+
+    pub(crate) fn set_paddle_body_y(&mut self, side: Side, body_y: f32) {
+        match side {
+            Side::Left => self.left_paddle_body_y = body_y,
+            Side::Right => self.right_paddle_body_y = body_y,
         }
     }
 

@@ -86,7 +86,7 @@ impl PongGame {
         for ball in self.balls.all() {
             set_clip_state(world, ball, MEATBALL_IDLE);
         }
-        self.reset_positions();
+        self.reset_positions(world);
         self.state = GameState::Serving;
     }
 
@@ -96,7 +96,7 @@ impl PongGame {
         self.destroy_all_extra_balls(world);
         self.destroy_all_powerups(world);
         self.power_ups.speed_boost.stop();
-        self.reset_positions();
+        self.reset_positions(world);
         self.state = GameState::TitleScreen { selection: 0 };
     }
 
@@ -121,15 +121,23 @@ impl PongGame {
         }
     }
 
-    pub(crate) fn reset_positions(&mut self) {
+    pub(crate) fn reset_positions(&mut self, world: &mut World) {
         if let Some(ball) = self.balls.primary {
             self.physics.reset_body(ball, Vec2::ZERO);
         }
         if let Some(lp) = self.playfield.left_paddle {
-            self.physics.set_kinematic_target(lp, Vec2::new(-PADDLE_X, 0.0), 0.0);
+            let body_y = world
+                .get::<Transform2D>(lp)
+                .map_or(0.0, |transform| transform.position.y);
+            self.playfield.left_paddle_target_y = body_y;
+            self.playfield.left_paddle_body_y = body_y;
         }
         if let Some(rp) = self.playfield.right_paddle {
-            self.physics.set_kinematic_target(rp, Vec2::new(PADDLE_X, 0.0), 0.0);
+            let body_y = world
+                .get::<Transform2D>(rp)
+                .map_or(0.0, |transform| transform.position.y);
+            self.playfield.right_paddle_target_y = body_y;
+            self.playfield.right_paddle_body_y = body_y;
         }
     }
 
