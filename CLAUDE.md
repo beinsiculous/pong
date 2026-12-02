@@ -232,8 +232,8 @@ the beat and the telemetry. The constants are in `src/constants.rs`, the tests i
   regeneration; runtime uses the committed closure. `music-source/README.md` documents
   rebuilding and installation through the engine's save API.
 
-- Website release bundles use game `/games/tong/v8/` and editor
-  `/playground/pong/v7/`. The matching site content and bundles
+- Website release bundles use game `/games/tong/v9/` and editor
+  `/playground/pong/v8/`. The matching site content and bundles
   are prepared in `insiculous_web`; its dev/main merges deploy staging/production.
   Preserve previous version directories. The four-place checklists in
   `src/web_entry.rs` must agree for every later release.
