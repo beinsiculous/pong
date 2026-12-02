@@ -235,7 +235,7 @@ the beat and the telemetry. The constants are in `src/constants.rs`, the tests i
 - Website release bundles use game `/games/tong/v9/` and editor
   `/playground/pong/v8/`. The matching site content and bundles
   are prepared in `insiculous_web`; its dev/main merges deploy staging/production.
-  Keep only the current version on the site; older releases live in Git history. The four-place checklists in
+  Keep the current and previous versions on the site for deploy overlap and rollback; older releases live in Git history. The four-place checklists in
   `src/web_entry.rs` must agree for every later release.
 
 ## Work tracking
