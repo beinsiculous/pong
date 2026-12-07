@@ -52,11 +52,10 @@ former `/games/pong/` redirecting there, and its web save keys are `beinsiculous
 the former `beinsiculous.games.pong.*` keys read at boot.
 
 - **Art enters only through the sync.** `assets/sprites/sync.list` pins the `deion_assets` commit
-  and lists the nine sources; `python3 deion_assets/scripts/sync_sprites.py .` copies each PNG and
-  its `.sheet.ron` sidecar in, and `--check` hashes the copies against the pinned blobs. Never
-  hand-copy or hand-edit a file there — fix the master in `deion_assets` and re-sync. The working
-  set's `scripts/check-sprite-sync.sh` runs that check over every game and prints `pong OK` (the
-  other five have no sync list yet).
+  and lists the Aseprite masters. `python3 deion_assets/scripts/sync_sprites.py .` copies them
+  into the game, and `--check` compares the copies with the pinned blobs. Edit the
+  art in `deion_assets` and re-sync. The working set's `scripts/check-sprite-sync.sh`
+  checks the game's manifest and copies.
 - **The sheets block** in `src/constants.rs` names each sheet once (the engine's `SheetSpec`,
   from the prelude — every re-skin shares the one type): its path, its cell, and the opaque
   bounds of the reference frame the collider is measured from. The cell

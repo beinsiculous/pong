@@ -36,47 +36,47 @@ const COURT_EDGE_CELL: Vec2 = Vec2::new(64.0, 16.0);
 /// The left tong. The right tong is its own sheet, not a mirrored copy — the art
 /// carries both halves of the character.
 pub(crate) const TONG_LEFT: SheetSpec = SheetSpec {
-    path: "sprites/ai_tong_left.png",
+    path: "sprites/ai_tong_left.aseprite",
     cell: TONG_CELL,
     bounds: TONG_CLOSED_BOUNDS,
 };
 pub(crate) const TONG_RIGHT: SheetSpec = SheetSpec {
-    path: "sprites/ai_tong_right.png",
+    path: "sprites/ai_tong_right.aseprite",
     cell: TONG_CELL,
     bounds: TONG_CLOSED_BOUNDS,
 };
 pub(crate) const MEATBALL: SheetSpec = SheetSpec {
-    path: "sprites/ai_tong_meatball.png",
+    path: "sprites/ai_tong_meatball.aseprite",
     cell: MEATBALL_CELL,
     bounds: MEATBALL_BODY_BOUNDS,
 };
 pub(crate) const GRILL_LEFT: SheetSpec = SheetSpec {
-    path: "sprites/ai_tong_grill_left_96x192.png",
+    path: "sprites/ai_tong_grill_left_96x192.aseprite",
     cell: GRILL_CELL,
     bounds: GRILL_BOUNDS,
 };
 pub(crate) const GRILL_RIGHT: SheetSpec = SheetSpec {
-    path: "sprites/ai_tong_grill_right_96x192.png",
+    path: "sprites/ai_tong_grill_right_96x192.aseprite",
     cell: GRILL_CELL,
     bounds: GRILL_BOUNDS,
 };
 pub(crate) const PICKUP_FLAME: SheetSpec = SheetSpec {
-    path: "sprites/ai_tong_pickup_flame_32x32.png",
+    path: "sprites/ai_tong_pickup_flame_32x32.aseprite",
     cell: PICKUP_CELL,
     bounds: FLAME_IDLE_BOUNDS,
 };
 pub(crate) const PICKUP_KNIFE: SheetSpec = SheetSpec {
-    path: "sprites/ai_tong_pickup_knife_32x32.png",
+    path: "sprites/ai_tong_pickup_knife_32x32.aseprite",
     cell: PICKUP_CELL,
     bounds: KNIFE_IDLE_BOUNDS,
 };
 pub(crate) const COURT_TILE: SheetSpec = SheetSpec {
-    path: "sprites/ai_tong_court_64x64.png",
+    path: "sprites/ai_tong_court_64x64.aseprite",
     cell: COURT_TILE_CELL,
     bounds: (Vec2::ZERO, COURT_TILE_CELL),
 };
 pub(crate) const COURT_EDGE: SheetSpec = SheetSpec {
-    path: "sprites/ai_tong_court_edge_64x16.png",
+    path: "sprites/ai_tong_court_edge_64x16.aseprite",
     cell: COURT_EDGE_CELL,
     bounds: (Vec2::ZERO, COURT_EDGE_CELL),
 };
@@ -347,16 +347,16 @@ mod tests {
 /// The cards every Insiculous game opens on, in order: the studio's, then the
 /// engine's. The engine shows them before `init` (`GameConfig::with_startup_splashes`).
 pub(crate) const STARTUP_CARDS: [&str; 2] = [
-    "sprites/ai_be_insiculous_320x192.png",
-    "sprites/ai_insiculous_2d_cubert_splash_320x192.png",
+    "sprites/ai_be_insiculous_320x192.aseprite",
+    "sprites/ai_insiculous_2d_cubert_splash_320x192.aseprite",
 ];
 /// The engine's icon: the window's until the game draws one of its own.
-pub(crate) const WINDOW_ICON: &str = "sprites/ai_insiculous_2d_cubert_icon_64x64.png";
+pub(crate) const WINDOW_ICON: &str = "sprites/ai_insiculous_2d_cubert_icon_64x64.aseprite";
 
 // --- the title art --------------------------------------------------------------
 
 /// Tong's title composition, 480×288, synced from deion_assets.
-pub(crate) const TITLE_ART: &str = "sprites/ai_tong_title_480x288.png";
+pub(crate) const TITLE_ART: &str = "sprites/ai_tong_title_480x288.aseprite";
 /// The title menu as the layout needs it: the panel's width, this build's rows, the
 /// fit decided on the native build's rows (the web drops Achievements), and what is
 /// drawn under the panel. Nothing is drawn under the title panel.
