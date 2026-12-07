@@ -127,8 +127,8 @@ impl Default for Tongs {
 
 // --- the clip states --------------------------------------------------------------------
 // One name per subject: the states of each `ClipStateMachine` table, and the clips the
-// sheets' sidecars (`assets/sprites/*.sheet.ron`) declare. The sidecar is the contract —
-// a rename there is a rename here, or `transition_to` warns and the machine holds its
+// tags in the synced masters declare. A renamed tag needs a matching clip name
+// here, or `transition_to` warns and the machine holds its
 // ground. The tong's five clips are also its five states, one per jaw pose pair: the
 // machine names a clip per facing through `tong_state`, and `jaw::clip_poses`
 // turns the frame it is drawing back into the pose the collider wears.
@@ -410,9 +410,8 @@ impl Default for MatchSettings {
 /// `SpriteSheet` per subject — its texture, how it is cut into cells, and its clips.
 ///
 /// Every sheet's path, cell and measured anchor live beside each other in
-/// `constants.rs`'s sheets block; each PNG and its `.sheet.ron` sidecar is a synced
-/// copy of the deion_assets master (`assets/sprites/sync.list`), so no art here is
-/// hand-authored and no art is loaded from anywhere else.
+/// `constants.rs`'s sheets block. Each master is copied from the art commit
+/// pinned in `assets/sprites/sync.list`.
 pub(crate) struct Sheets {
     /// White 1x1 texture for the particle bursts.
     pub(crate) white: u32,

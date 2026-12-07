@@ -11,16 +11,16 @@
 # turns them into hand-cleaned masters in deion_assets/sidescroller/.
 #
 # deion_assets de1390b67865d60137c2d43c9ecc09f417f84371
-ai/sidescroller/tong_left/ai_tong_left.png
-ai/sidescroller/tong_right/ai_tong_right.png
-ai/sidescroller/tong_meatball/ai_tong_meatball.png
-ai/sidescroller/props/tong_grill_left/ai_tong_grill_left_96x192.png
-ai/sidescroller/props/tong_grill_right/ai_tong_grill_right_96x192.png
-ai/sidescroller/props/tong_pickup_flame/ai_tong_pickup_flame_32x32.png
-ai/sidescroller/props/tong_pickup_knife/ai_tong_pickup_knife_32x32.png
-ai/sidescroller/props/tong_court_edge/ai_tong_court_edge_64x16.png
-ai/sidescroller/tiles/tong_court/ai_tong_court_64x64.png
-ai/branding/be_insiculous/ai_be_insiculous_320x192.png
-ai/branding/insiculous_2d_cubert/ai_insiculous_2d_cubert_splash_320x192.png
-ai/branding/insiculous_2d_cubert/ai_insiculous_2d_cubert_icon_64x64.png
-ai/title_screens/tong/ai_tong_title_480x288.png
+ai/sidescroller/tong_left/ai_tong_left.aseprite
+ai/sidescroller/tong_right/ai_tong_right.aseprite
+ai/sidescroller/tong_meatball/ai_tong_meatball.aseprite
+ai/sidescroller/props/tong_grill_left/ai_tong_grill_left_96x192.aseprite
+ai/sidescroller/props/tong_grill_right/ai_tong_grill_right_96x192.aseprite
+ai/sidescroller/props/tong_pickup_flame/ai_tong_pickup_flame_32x32.aseprite
+ai/sidescroller/props/tong_pickup_knife/ai_tong_pickup_knife_32x32.aseprite
+ai/sidescroller/props/tong_court_edge/ai_tong_court_edge_64x16.aseprite
+ai/sidescroller/tiles/tong_court/ai_tong_court_64x64.aseprite
+ai/branding/be_insiculous/ai_be_insiculous_320x192.aseprite
+ai/branding/insiculous_2d_cubert/ai_insiculous_2d_cubert_splash_320x192.aseprite
+ai/branding/insiculous_2d_cubert/ai_insiculous_2d_cubert_icon_64x64.aseprite
+ai/title_screens/tong/ai_tong_title_480x288.aseprite

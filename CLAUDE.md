@@ -52,11 +52,10 @@ former `/games/pong/` redirecting there, and its web save keys are `beinsiculous
 the former `beinsiculous.games.pong.*` keys read at boot.
 
 - **Art enters only through the sync.** `assets/sprites/sync.list` pins the `deion_assets` commit
-  and lists the nine sources; `python3 deion_assets/scripts/sync_sprites.py .` copies each PNG and
-  its `.sheet.ron` sidecar in, and `--check` hashes the copies against the pinned blobs. Never
-  hand-copy or hand-edit a file there — fix the master in `deion_assets` and re-sync. The working
-  set's `scripts/check-sprite-sync.sh` runs that check over every game and prints `pong OK` (the
-  other five have no sync list yet).
+  and lists the Aseprite masters. `python3 deion_assets/scripts/sync_sprites.py .` copies them
+  into the game, and `--check` compares the copies with the pinned blobs. Edit the
+  art in `deion_assets` and re-sync. The working set's `scripts/check-sprite-sync.sh`
+  checks the game's manifest and copies.
 - **The sheets block** in `src/constants.rs` names each sheet once (the engine's `SheetSpec`,
   from the prelude — every re-skin shares the one type): its path, its cell, and the opaque
   bounds of the reference frame the collider is measured from. The cell
@@ -159,11 +158,12 @@ the former `beinsiculous.games.pong.*` keys read at boot.
   game spawns 96×192; `GRILL_CELL` describes the source art, not the resized prop.
 - **Style SSOT:** `deion_assets/DEION_STYLE.md` via the `deion_assets -> ../../deion_assets`
   symlink (the working set's layout — the Cargo path dep `../../insiculous_2d` already requires
-  it). AI art is quarantined (`ai_` prefix, `deion_assets/ai/` only) — tiered ship rule
-  (DEION_STYLE.md §6, Aug 19 2026): may ship in FREE web builds, never in paid/marketplace builds.
-  **Tong is free-tier only until Jesse's cleanup pass** (D3): the synced copies keep their `ai_`
-  prefix, so `deion_assets/scripts/check_no_ai_assets.sh assets` fails on a paid build, as it
-  must. The exit is a hand-cleaned master under `deion_assets/sidescroller/…`, re-exported without
+  it). AI art is quarantined (`ai_` prefix, `deion_assets/ai/` only). See §6 of
+  `deion_assets/DEION_STYLE.md` for the policy on free and paid releases.
+  **Tong is limited to free releases until Jesse's cleanup pass** (D3).
+  The synced copies keep their `ai_` prefix.
+  `deion_assets/scripts/check_no_ai_assets.sh assets` fails on a paid release that contains them.
+  The exit is a hand-cleaned master under `deion_assets/sidescroller/…`, re-exported without
   the prefix, with the `sync.list` line moved to it.
 
 ## Music (Countertop Circuit, 2026-11)
