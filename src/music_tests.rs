@@ -416,7 +416,7 @@ fn a_frame_with_a_paddle_hit_and_a_goal_triggers_the_hit_before_the_goal() {
 fn the_original_score_has_compatible_cues_bounded_notes_and_exact_loop_end() {
     let assets = repository_assets();
     let bytes = std::fs::read(assets.join(SONG_PATH)).expect("score");
-    let (data, _) = music_midi::SongData::from_smf(&bytes).expect("MIDI");
+    let data = music_midi::SongData::from_smf(&bytes).expect("MIDI");
     let text = std::fs::read_to_string(assets.join(format!("{SONG_PATH}.ron"))).expect("map");
     let file = music_midi::parse_song_file("Tong", &text).expect("map");
     let bank = std::fs::read(assets.join(&file.soundfont)).expect("bank");
