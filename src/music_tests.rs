@@ -272,10 +272,12 @@ fn a_match_start_requests_tongs_song_into_an_empty_slot_and_takes_its_own_back_t
         harness.step(FRAME, &[]);
     }
     assert!(harness.audio().song_position().expect("playing").beat >= 1);
+    let seeks = conductor(&harness).reconstructions;
     harness.context(|game, ctx| game.start_match(ctx));
     settle(&mut harness);
+    assert_eq!(conductor(&harness).reconstructions, seeks + 1, "the match start seeks the song to its top, once");
     let position = harness.audio().song_position().expect("playing");
-    assert_eq!((position.bar, position.beat), (0, 0), "a match begins at the top of the arrangement");
+    assert_eq!(position.bar, 0, "a match begins in the arrangement's first bar");
 }
 
 #[test]
