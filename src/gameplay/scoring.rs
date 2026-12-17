@@ -190,6 +190,13 @@ impl PongGame {
             if let Some(tong) = self.playfield.paddle(side) {
                 self.music.hit(ctx, tong);
             }
+            if !self.is_cpu_tong(side) {
+                let player = match side {
+                    Side::Left => PlayerId::P1,
+                    Side::Right => PlayerId::P2,
+                };
+                ctx.emit_room_cue(&RoomCue::haptic(player, "hit"));
+            }
         }
     }
 
@@ -235,6 +242,10 @@ impl PongGame {
 
         self.react_to_goal_against(ctx.world, conceded);
         self.music.goal(ctx);
+        ctx.emit_room_cue(&RoomCue::haptic(PlayerId::P1, "score"));
+        if self.settings.mode == GameMode::TwoPlayer {
+            ctx.emit_room_cue(&RoomCue::haptic(PlayerId::P2, "score"));
+        }
         self.score.award_point(conceded.opposite());
         self.destroy_ball(ctx.world, ball);
     }

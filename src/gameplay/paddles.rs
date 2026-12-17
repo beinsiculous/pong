@@ -109,4 +109,55 @@ mod tests {
     fn paddle_dy_zero_axis_holds_still() {
         assert_eq!(paddle_dy(0.0), 0.0);
     }
+
+    #[test]
+    fn remote_player_p2_steers_right_tong_and_stops_on_clear() {
+        use engine_core::test_support::{GameHarness, InputEvent};
+
+        let asset_base = format!("{}/assets", env!("CARGO_MANIFEST_DIR"));
+        let mut harness = GameHarness::new(PongGame::default(), crate::game_config(&asset_base));
+        harness.game_mut().settings.mode = GameMode::TwoPlayer;
+        harness.game_mut().state = GameState::Playing;
+        harness.step(1.0 / 60.0, &[]);
+
+        let initial_right_y = entity_y(
+            harness.world(),
+            harness.game().playfield.right_paddle.expect("right paddle"),
+        );
+
+        harness.step(
+            1.0 / 60.0,
+            &[InputEvent::RemotePlayerUpdated {
+                player: PlayerId::P2,
+                action_mask: REMOTE_ACTION_MOVE_UP | REMOTE_ACTION_MOVE_LEFT,
+                move_x: 0.0,
+                move_y: 0.0,
+            }],
+        );
+        // Step one more frame so the kinematic body target integrates into the transform.
+        harness.step(1.0 / 60.0, &[]);
+        let moved_right_y = entity_y(
+            harness.world(),
+            harness.game().playfield.right_paddle.expect("right paddle"),
+        );
+        assert!(
+            moved_right_y > initial_right_y,
+            "remote PlayerId::P2 MoveUp should raise right tong ({moved_right_y} <= {initial_right_y})"
+        );
+
+        harness.step(1.0 / 60.0, &[InputEvent::RemotePlayerCleared(PlayerId::P2)]);
+        let settled_right_y = entity_y(
+            harness.world(),
+            harness.game().playfield.right_paddle.expect("right paddle"),
+        );
+        harness.step(1.0 / 60.0, &[]);
+        let after_clear_y = entity_y(
+            harness.world(),
+            harness.game().playfield.right_paddle.expect("right paddle"),
+        );
+        assert!(
+            (after_clear_y - settled_right_y).abs() < 0.01,
+            "clearing remote P2 must stop the right tong immediately ({settled_right_y} -> {after_clear_y})"
+        );
+    }
 }

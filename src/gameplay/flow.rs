@@ -65,6 +65,10 @@ impl PongGame {
     pub(crate) fn start_match(&mut self, ctx: &mut GameContext) {
         self.start_game(ctx.world);
         self.music.restart(ctx);
+        ctx.emit_room_cue(&RoomCue::identity(PlayerId::P1, "Player 1 — Left Tong", "#3DFA7E"));
+        if self.settings.mode == GameMode::TwoPlayer {
+            ctx.emit_room_cue(&RoomCue::identity(PlayerId::P2, "Player 2 — Right Tong", "#F5C451"));
+        }
     }
 
     /// Begin a fresh match with the current settings: zero the score, drop all
