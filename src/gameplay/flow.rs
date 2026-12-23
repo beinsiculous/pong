@@ -11,7 +11,7 @@ impl PongGame {
     /// bail to the title screen from `GameOver`. Menu (Escape/pad Start)
     /// during Serving/Playing is handled by the pause gate upstream.
     pub(crate) fn handle_gameplay_input(&mut self, ctx: &mut GameContext) {
-        let primary = ctx.players.just_activated_any(GameAction::Action1, ctx.input);
+        let primary = ctx.players.for_match(self.settings.mode == GameMode::SinglePlayer).just_activated_any(GameAction::Action1, ctx.input);
         let menu = ctx.players.just_activated_any(GameAction::Menu, ctx.input);
         match &self.state {
             GameState::Serving => {

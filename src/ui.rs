@@ -29,10 +29,10 @@ pub(crate) fn achievements_max_scroll(window_size: Vec2) -> f32 {
 
 /// The localized line under `key`, naming the controls as now bound: `{p1_move}` and
 /// `{p2_move}` are each player's movement keys, `{p1}` and `{p2}` each player's `Action1`.
-fn control_prompt(ctx: &GameContext, key: &str) -> String {
+fn control_prompt(ctx: &GameContext, players: &InputSettings, key: &str) -> String {
     let mut line = ctx.strings.tr(key).to_string();
     for (player, name) in [(PlayerId::P1, "p1"), (PlayerId::P2, "p2")] {
-        let label = |action| ctx.players.prompt_label(player, action);
+        let label = |action| players.prompt_label(player, action);
         let movement =
             [GameAction::MoveUp, GameAction::MoveLeft, GameAction::MoveDown, GameAction::MoveRight].map(label);
         let separator = if movement.iter().all(|key| key.chars().count() == 1) { "" } else { " " };
@@ -281,7 +281,7 @@ impl PongGame {
                     } else {
                         cy + 62.0 + (index - 4) as f32 * 29.0
                     };
-                    let line = control_prompt(ctx, key);
+                    let line = control_prompt(ctx, &ctx.players.for_match(self.settings.mode == GameMode::SinglePlayer), key);
                     ctx.ui.label_centered_styled(&line, Vec2::new(cx, y), cream, 18.0);
                 }
             }
@@ -293,7 +293,7 @@ impl PongGame {
                     (GameMode::TwoPlayer, false) => "over.p2_wins",
                 };
                 let msg = ctx.strings.tr(msg_key).to_string();
-                let again = control_prompt(ctx, "over.again");
+                let again = control_prompt(ctx, &ctx.players.for_match(self.settings.mode == GameMode::SinglePlayer), "over.again");
                 let hint = ctx.strings.tr("over.hint").to_string();
                 let style = self.menu_style();
                 let panel = MenuPanel::new(&msg, Vec2::new(cx, cy), 340.0, 1);

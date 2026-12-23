@@ -280,3 +280,33 @@ fn f1_pressed_inside_settings_leaves_the_collider_overlay_alone() {
     harness.tap(KeyCode::F1);
     assert_eq!(harness.game().debug_colliders, before);
 }
+
+#[test]
+fn a_swapped_out_key_restarts_a_match_for_two_and_not_for_one() {
+    let mut harness = booted(config());
+    let end = |harness: &mut GameHarness<PongGame>, mode: GameMode| {
+        harness.context(|game, ctx| {
+            // Player one's Up onto player two's Action1, which leaves W there.
+            ctx.players
+                .rebind_with_swap(PlayerId::P1, GameAction::MoveUp, PlayerSource::Keyboard(KeyCode::Enter))
+                .expect("the swap is taken");
+            game.settings.mode = mode;
+            game.start_match(ctx);
+            game.state = GameState::GameOver { left_wins: true };
+        });
+        harness.step(FRAME, &[]);
+    };
+    let is_over = |harness: &GameHarness<PongGame>| matches!(harness.game().state, GameState::GameOver { .. });
+
+    end(&mut harness, GameMode::SinglePlayer);
+    assert!(harness.draws_text("SPACE or A to play again"), "the pad's A, and not the W key");
+    harness.tap(KeyCode::KeyW);
+    assert!(is_over(&harness));
+    harness.tap(KeyCode::Space);
+    assert!(!is_over(&harness));
+
+    end(&mut harness, GameMode::TwoPlayer);
+    assert!(harness.draws_text("SPACE or W to play again"));
+    harness.tap(KeyCode::KeyW);
+    assert!(!is_over(&harness));
+}
