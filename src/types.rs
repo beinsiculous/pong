@@ -202,7 +202,6 @@ pub(crate) enum GameState {
     DifficultySelect { selection: u8 },
     ChaosSelect { selection: u8 },
     Achievements,
-    Settings { selection: u8 },
     Serving,
     Playing,
     GameOver { left_wins: bool },
@@ -351,7 +350,6 @@ impl Default for PowerUpState {
 
 /// What the player picked in the menus before the match started.
 pub(crate) struct MatchSettings {
-    pub(crate) toggle_grip: bool,
     pub(crate) mode: GameMode,
     pub(crate) difficulty: Difficulty,
     pub(crate) chaos: ChaosMode,
@@ -360,7 +358,6 @@ pub(crate) struct MatchSettings {
 impl Default for MatchSettings {
     fn default() -> Self {
         Self {
-            toggle_grip: false,
             mode: GameMode::SinglePlayer,
             difficulty: Difficulty::Medium,
             chaos: ChaosMode::Normal,
@@ -428,8 +425,10 @@ pub struct PongGame {
     /// lines. Toggle with F1. Useful for confirming collider geometry lines
     /// up with sprite art.
     pub(crate) debug_colliders: bool,
-    /// Engine pause menu (Esc/Start toggles during a match).
+    /// Engine pause menu (Esc/Start toggles during a match), with the Settings menu in it.
     pub(crate) pause: PauseMenu,
+    /// The same Settings menu, opened from the title screen.
+    pub(crate) settings_menu: SettingsMenu,
     /// The title screen's art, loaded in `init`; `None` when it did not load, and the
     /// title keeps its plain centred menu.
     pub(crate) title_art: Option<TitleArt>,
@@ -462,7 +461,8 @@ impl Default for PongGame {
             frame_count: 0,
             transient_visuals: Vec::new(),
             debug_colliders: false,
-            pause: PauseMenu::new(),
+            pause: PauseMenu::with_settings(crate::menu::settings_descriptor()),
+            settings_menu: SettingsMenu::new(crate::menu::settings_descriptor()),
             title_art: None,
             achievements_scroll: 0.0,
             music: crate::music::Music::default(),

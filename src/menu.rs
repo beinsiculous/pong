@@ -14,6 +14,7 @@ pub(crate) enum TitleItem {
     TwoPlayer,
     Achievements,
     Settings,
+    Language,
     Exit,
 }
 
@@ -23,6 +24,7 @@ pub(crate) const TITLE_ITEMS: &[TitleItem] = &[
     TitleItem::TwoPlayer,
     TitleItem::Achievements,
     TitleItem::Settings,
+    TitleItem::Language,
     TitleItem::Exit,
 ];
 #[cfg(target_arch = "wasm32")]
@@ -30,6 +32,7 @@ pub(crate) const TITLE_ITEMS: &[TitleItem] = &[
     TitleItem::SinglePlayer,
     TitleItem::TwoPlayer,
     TitleItem::Settings,
+    TitleItem::Language,
     TitleItem::Exit,
 ];
 
@@ -52,8 +55,62 @@ pub(crate) fn chaos_panel(title: &str, window_size: Vec2) -> MenuPanel {
     MenuPanel::new(title, window_size / 2.0, 400.0, 4)
 }
 
+const JAWS_SETTING: &str = "jaws";
+const JAWS_HOLD: &str = "hold";
+const JAWS_TOGGLE: &str = "toggle";
+
+/// Whether one press grips and the next throws, rather than a hold and its release.
+pub(crate) fn jaws_toggle(settings: &SettingsManager) -> bool {
+    settings.custom_text(JAWS_SETTING, JAWS_HOLD) == JAWS_TOGGLE
+}
+
+#[cfg(test)]
+pub(crate) fn choose_toggled_jaws(settings: &mut SettingsManager) {
+    settings.set_custom_value(JAWS_SETTING, GameSettingValue::Text(JAWS_TOGGLE.to_string()));
+}
+
+/// What the shared Settings menu shows for Tong, from the title and from the pause menu.
+/// The fixed controls aim: `gameplay::paddles` reads them without going through a binding.
+pub(crate) fn settings_descriptor() -> SettingsDescriptor {
+    let mut descriptor = SettingsDescriptor::new()
+        .with_player_count(2)
+        .with_actions([
+            ActionLabel::new(GameAction::MoveUp, "settings.action.move_up", "Tong Up"),
+            ActionLabel::new(GameAction::MoveDown, "settings.action.move_down", "Tong Down"),
+            ActionLabel::new(GameAction::MoveLeft, "settings.action.move_left", "Tong Left"),
+            ActionLabel::new(GameAction::MoveRight, "settings.action.move_right", "Tong Right"),
+            ActionLabel::new(GameAction::Action1, "settings.action.jaws", "Work Jaws"),
+        ])
+        .with_custom_setting(CustomSettingSpec::cycle(
+            JAWS_SETTING,
+            "settings.jaws",
+            "Jaws",
+            vec![
+                CustomSettingOption::new(JAWS_HOLD, "settings.jaws.hold", "Hold"),
+                CustomSettingOption::new(JAWS_TOGGLE, "settings.jaws.toggle", "Toggle"),
+            ],
+            JAWS_HOLD,
+        ));
+    for key in crate::controls::AIM_KEYS.into_iter().flatten() {
+        descriptor = descriptor.with_fixed_control(PlayerSource::Keyboard(key), "settings.fixed.aim", "Aim");
+    }
+    for axis in [GamepadAxis::RightStickX, GamepadAxis::RightStickY] {
+        for direction in [AxisDirection::Negative, AxisDirection::Positive] {
+            descriptor =
+                descriptor.with_fixed_control(PlayerSource::PadAxis(axis, direction), "settings.fixed.aim", "Aim");
+        }
+    }
+    descriptor
+}
+
 impl PongGame {
     pub(crate) fn update_title_input(&mut self, ctx: &mut GameContext, selection: u8) {
+        if self.settings_menu.is_open() {
+            if self.settings_menu.update(ctx).locale_changed {
+                crate::achievements::register_all(ctx.achievements, ctx.strings);
+            }
+            return;
+        }
         let input = MenuInput::read(ctx.input);
         let mouse = title_layout("", ctx.window_size, self.title_art.as_ref(), &crate::constants::TITLE_MENU)
             .panel
@@ -69,6 +126,9 @@ impl PongGame {
         self.state = GameState::TitleScreen { selection };
 
         if input.confirm || mouse.clicked.is_some() {
+            // A Party Room guest steers these menus too, but the host's own preferences
+            // answer to the devices on this machine only.
+            let local_confirm = MenuInput::read_local_title_confirm(ctx.input) || mouse.clicked.is_some();
             match TITLE_ITEMS[selection as usize] {
                 TitleItem::SinglePlayer => {
                     self.state = GameState::DifficultySelect { selection: 1 };
@@ -81,7 +141,20 @@ impl PongGame {
                     self.achievements_scroll = 0.0;
                     self.state = GameState::Achievements;
                 }
-                TitleItem::Settings => self.state = GameState::Settings { selection: 0 },
+                TitleItem::Settings if local_confirm => {
+                    self.settings_menu.open();
+                    // From this frame on, so the editor's own shortcuts never act behind it.
+                    ctx.request_modal_input_capture();
+                }
+                TitleItem::Language if local_confirm => {
+                    // Language: cycle locale, then re-register achievements
+                    // so their names/descriptions pick up the new language
+                    // (id-keyed insert — unlock state is untouched).
+                    ctx.strings.cycle_locale();
+                    ctx.settings.set_preferred_locale(Some(ctx.strings.current_locale().to_string()));
+                    crate::achievements::register_all(ctx.achievements, ctx.strings);
+                }
+                TitleItem::Settings | TitleItem::Language => {}
                 TitleItem::Exit => ctx.request_exit(),
             }
         }
@@ -152,59 +225,6 @@ impl PongGame {
             // code reading ctx.chaos_mode agrees with self.settings.chaos.
             ctx.chaos_mode = self.settings.chaos;
             self.start_match(ctx);
-        }
-    }
-}
-
-pub(crate) fn settings_panel(title: &str, size: Vec2) -> MenuPanel {
-    MenuPanel::new(title, size / 2.0, 440.0, 3)
-}
-
-fn grip_slot() -> Option<std::path::PathBuf> {
-    if cfg!(any(feature = "editor", test)) {
-        return None;
-    }
-    #[cfg(target_arch = "wasm32")]
-    return Some("beinsiculous.games.tong.grip".into());
-    #[cfg(not(target_arch = "wasm32"))]
-    Some(engine_core::game_root!().join("saves/tong_grip.txt"))
-}
-
-impl PongGame {
-    pub(crate) fn load_grip_setting(&mut self) {
-        if let Some(slot) = grip_slot() {
-            self.settings.toggle_grip =
-                engine_core::save_store::read(&slot).ok().flatten().as_deref() == Some("toggle");
-        }
-    }
-
-    pub(crate) fn update_settings(&mut self, ctx: &mut GameContext, selection: u8) {
-        let input = MenuInput::read(ctx.input);
-        let mouse = settings_panel("", ctx.window_size).mouse_select(ctx.input);
-        let selection = mouse
-            .clicked
-            .unwrap_or_else(|| input.navigate(mouse.hovered.unwrap_or(selection), 3));
-        self.state = GameState::Settings { selection };
-        let confirm = input.confirm || mouse.clicked.is_some();
-        if input.back || (confirm && selection == 2) {
-            self.state = GameState::TitleScreen {
-                selection: title_index(TitleItem::Settings),
-            };
-        } else if confirm && selection == 0 {
-            self.settings.toggle_grip = !self.settings.toggle_grip;
-            if let Some(slot) = grip_slot() {
-                let value = if self.settings.toggle_grip {
-                    "toggle"
-                } else {
-                    "hold"
-                };
-                if let Err(error) = engine_core::save_store::write(&slot, value) {
-                    log::warn!("Cannot save grip setting: {error}");
-                }
-            }
-        } else if confirm {
-            ctx.strings.cycle_locale();
-            crate::achievements::register_all(ctx.achievements, ctx.strings);
         }
     }
 }

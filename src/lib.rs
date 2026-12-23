@@ -9,6 +9,7 @@
 
 mod achievements;
 mod constants;
+mod controls;
 #[cfg(test)]
 mod title_screen_tests;
 mod effects;
@@ -18,6 +19,8 @@ mod menu;
 mod music;
 #[cfg(test)]
 mod music_tests;
+#[cfg(test)]
+mod settings_tests;
 mod power_ups;
 mod spawning;
 mod types;
@@ -127,7 +130,7 @@ impl Game for PongGame {
         // entity, and gameplay events queue impulses into it.
         self.playfield.backdrop = Some(spawn_backdrop(ctx.world, &self.current_theme()));
 
-        self.load_grip_setting();
+        controls::clear_aim_keys(ctx.players);
         self.music.start(ctx);
         log::info!("tong: init complete");
     }
@@ -140,11 +143,12 @@ impl Game for PongGame {
             GameState::TitleScreen { selection } => self.update_title_input(ctx, selection),
             GameState::DifficultySelect { selection } => self.update_difficulty_input(ctx, selection),
             GameState::ChaosSelect { selection } => self.update_chaos_input(ctx, selection),
-            GameState::Settings { selection } => self.update_settings(ctx, selection),
             GameState::Achievements => self.update_achievements_input(ctx),
             _ => self.update_gameplay(ctx),
         }
 
+        // After the menus, whose controls reset brings the engine's own defaults back.
+        controls::clear_aim_keys(ctx.players);
         self.update_entity_visibility(ctx);
         self.draw_ui(ctx);
     }

@@ -155,7 +155,6 @@ impl PongGame {
             GameState::TitleScreen { .. }
                 | GameState::DifficultySelect { .. }
                 | GameState::ChaosSelect { .. }
-                | GameState::Settings { .. }
                 | GameState::Achievements
         );
         let entities = [self.playfield.left_paddle, self.playfield.right_paddle].into_iter().flatten()

@@ -27,6 +27,22 @@ pub(crate) fn achievements_max_scroll(window_size: Vec2) -> f32 {
     (achievements_content_height() - viewport).max(0.0)
 }
 
+/// The localized line under `key`, naming the controls as now bound: `{p1_move}` and
+/// `{p2_move}` are each player's movement keys, `{p1}` and `{p2}` each player's `Action1`.
+fn control_prompt(ctx: &GameContext, key: &str) -> String {
+    let mut line = ctx.strings.tr(key).to_string();
+    for (player, name) in [(PlayerId::P1, "p1"), (PlayerId::P2, "p2")] {
+        let label = |action| ctx.players.prompt_label(player, action);
+        let movement =
+            [GameAction::MoveUp, GameAction::MoveLeft, GameAction::MoveDown, GameAction::MoveRight].map(label);
+        let separator = if movement.iter().all(|key| key.chars().count() == 1) { "" } else { " " };
+        line = line
+            .replace(&format!("{{{name}_move}}"), &movement.join(separator))
+            .replace(&format!("{{{name}}}"), &label(GameAction::Action1));
+    }
+    line
+}
+
 impl PongGame {
     fn menu_style(&self) -> MenuStyle {
         MenuStyle::from_theme(&self.current_theme())
@@ -37,37 +53,6 @@ impl PongGame {
             GameState::TitleScreen { selection } => self.draw_title(ctx, *selection),
             GameState::DifficultySelect { selection } => self.draw_difficulty(ctx, *selection),
             GameState::ChaosSelect { selection } => self.draw_chaos(ctx, *selection),
-            GameState::Settings { selection } => {
-                let style = self.menu_style();
-                let strings = &ctx.strings;
-                let panel = crate::menu::settings_panel(strings.tr("settings.title"), ctx.window_size);
-                let grip = if self.settings.toggle_grip {
-                    "settings.toggle"
-                } else {
-                    "settings.hold"
-                };
-                let language = format!(
-                    "{}: {}",
-                    strings.tr("title.language"),
-                    strings.current_display_name()
-                );
-                let mut y = panel.begin(ctx.ui, &style);
-                for (index, text) in [strings.tr(grip), &language, strings.tr("settings.back")]
-                    .into_iter()
-                    .enumerate()
-                {
-                    y = panel.item(ctx.ui, y, text, index as u8 == *selection, &style);
-                }
-                panel.hint(
-                    ctx.ui,
-                    strings.tr(if self.settings.toggle_grip {
-                        "help.toggle"
-                    } else {
-                        "help.hold"
-                    }),
-                    &style,
-                );
-            }
             GameState::Achievements => self.draw_achievements(ctx),
             _ => self.draw_gameplay_hud(ctx),
         }
@@ -85,7 +70,12 @@ impl PongGame {
                 TitleItem::SinglePlayer => strings.tr("title.single").to_string(),
                 TitleItem::TwoPlayer => strings.tr("title.two").to_string(),
                 TitleItem::Achievements => strings.tr("title.achievements").to_string(),
-                TitleItem::Settings => strings.tr("settings.title").to_string(),
+                TitleItem::Settings => strings.tr("title.settings").to_string(),
+                TitleItem::Language => format!(
+                    "{}: {}",
+                    strings.tr("title.language"),
+                    strings.current_display_name()
+                ),
                 TitleItem::Exit => strings.tr("title.exit").to_string(),
             })
             .collect();
@@ -99,6 +89,9 @@ impl PongGame {
             y = panel.item(ctx.ui, y, item, i as u8 == selection, &style);
         }
         panel.hint(ctx.ui, &hint, &style);
+        if self.settings_menu.is_open() {
+            self.settings_menu.draw_in_context(ctx, &style);
+        }
     }
 
     fn draw_achievements(&self, ctx: &mut GameContext) {
@@ -267,7 +260,7 @@ impl PongGame {
 
         match &self.state {
             GameState::Serving => {
-                let grip = if self.settings.toggle_grip {
+                let grip = if crate::menu::jaws_toggle(ctx.settings) {
                     "help.toggle"
                 } else {
                     "help.hold"
@@ -288,8 +281,8 @@ impl PongGame {
                     } else {
                         cy + 62.0 + (index - 4) as f32 * 29.0
                     };
-                    ctx.ui
-                        .label_centered_styled(ctx.strings.tr(key), Vec2::new(cx, y), cream, 18.0);
+                    let line = control_prompt(ctx, key);
+                    ctx.ui.label_centered_styled(&line, Vec2::new(cx, y), cream, 18.0);
                 }
             }
             GameState::GameOver { left_wins } => {
@@ -300,7 +293,7 @@ impl PongGame {
                     (GameMode::TwoPlayer, false) => "over.p2_wins",
                 };
                 let msg = ctx.strings.tr(msg_key).to_string();
-                let again = ctx.strings.tr("over.again").to_string();
+                let again = control_prompt(ctx, "over.again");
                 let hint = ctx.strings.tr("over.hint").to_string();
                 let style = self.menu_style();
                 let panel = MenuPanel::new(&msg, Vec2::new(cx, cy), 340.0, 1);
@@ -313,17 +306,16 @@ impl PongGame {
 
         if self.pause.is_active() {
             let style = self.menu_style();
+            let text = |key: &str| ctx.strings.tr(key).to_string();
+            let title = text("pause.title");
+            let items = ["pause.resume", "pause.restart", "pause.quit_title", "pause.exit_game"].map(text);
+            let hint = text("pause.hint");
             let labels = PauseMenuLabels {
-                title: ctx.strings.tr("pause.title"),
-                items: [
-                    ctx.strings.tr("pause.resume"),
-                    ctx.strings.tr("pause.restart"),
-                    ctx.strings.tr("pause.quit_title"),
-                    ctx.strings.tr("pause.exit_game"),
-                ],
-                hint: ctx.strings.tr("pause.hint"),
+                title: &title,
+                items: items.each_ref().map(String::as_str),
+                hint: &hint,
             };
-            self.pause.draw_labeled(ctx.ui, ctx.window_size, &style, &labels);
+            self.pause.draw_labeled_with_settings(ctx, &style, &labels);
         }
     }
 }

@@ -1,6 +1,7 @@
 //! Independent movement and aim, shared by both humans and the CPU.
 use super::{entity_position, jaws};
 use crate::constants::*;
+use crate::controls::AIM_KEYS;
 use crate::jaw::JAW_AXIS_DEAD_ZONE;
 use crate::types::*;
 use engine_core::prelude::*;
@@ -14,49 +15,22 @@ struct Command {
 }
 
 fn human(ctx: &GameContext, player: PlayerId) -> Command {
-    use KeyCode::*;
-    let keys = |left, right, down, up| {
-        let key = |code| if ctx.input.is_key_pressed(code) { 1.0 } else { 0.0 };
-        Vec2::new(key(right) - key(left), key(up) - key(down))
-    };
+    let key = |code| if ctx.input.is_key_pressed(code) { 1.0 } else { 0.0 };
+    let [left, right, down, up] = AIM_KEYS[player.index()].map(key);
     let pad = ctx
         .players
         .pad_of(player)
         .and_then(|id| ctx.input.gamepads().get_gamepad(id));
     let axis = |axis| pad.map_or(0.0, |pad| pad.axis_value(axis));
     let stick = Vec2::new(axis(GamepadAxis::RightStickX), axis(GamepadAxis::RightStickY));
-    let mut aim = if player == PlayerId::P1 {
-        keys(ArrowLeft, ArrowRight, ArrowDown, ArrowUp)
-    } else {
-        keys(KeyF, KeyH, KeyG, KeyT)
-    };
+    let mut aim = Vec2::new(right - left, up - down);
     if stick.length() > JAW_AXIS_DEAD_ZONE {
         aim = stick;
     }
-    let movement = if player == PlayerId::P1 {
-        Vec2::new(
-            ctx.players.move_x(player, ctx.input),
-            ctx.players.move_y(player, ctx.input),
-        )
-    } else {
-        // P2's engine defaults include the arrows, reserved here for P1's aim.
-        let mut movement = keys(KeyJ, KeyL, KeyK, KeyI)
-            + Vec2::new(axis(GamepadAxis::LeftStickX), axis(GamepadAxis::LeftStickY));
-        if let Some(remote) = ctx.input.remote_players().player(player) {
-            let direction = |negative, positive, analog: f32| {
-                if analog != 0.0 {
-                    analog
-                } else {
-                    (remote.is_action_active(positive) as i8 - remote.is_action_active(negative) as i8) as f32
-                }
-            };
-            movement += Vec2::new(
-                direction(GameAction::MoveLeft, GameAction::MoveRight, remote.move_x()),
-                direction(GameAction::MoveDown, GameAction::MoveUp, remote.move_y()),
-            );
-        }
-        movement
-    };
+    let movement = Vec2::new(
+        ctx.players.move_x(player, ctx.input),
+        ctx.players.move_y(player, ctx.input),
+    );
     if aim == Vec2::ZERO && ctx.input.remote_players().player(player).is_some() {
         aim = movement;
     }
@@ -132,6 +106,7 @@ impl PongGame {
     pub(super) fn update_paddles(&mut self, ctx: &mut GameContext) -> [Vec2; 2] {
         let mut velocities = [Vec2::ZERO; 2];
         let mut grabs = [false; 2];
+        let jaws_toggle = crate::menu::jaws_toggle(ctx.settings);
         for (index, side) in [Side::Left, Side::Right].into_iter().enumerate() {
             let tong = self.playfield.paddle(side).unwrap();
             let body = entity_position(ctx.world, tong).unwrap_or_default();
@@ -170,7 +145,7 @@ impl PongGame {
                 control.blocked = false;
             }
             let previous = control.closed;
-            control.closed = if !cpu && self.settings.toggle_grip {
+            control.closed = if !cpu && jaws_toggle {
                 previous ^ input.pressed
             } else {
                 input.down && !control.blocked

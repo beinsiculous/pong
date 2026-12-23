@@ -29,6 +29,8 @@ persist to `saves/pong_achievements.json`.
 | P2 | IJKL | TFGH | Enter |
 | Either gamepad | Left stick | Right stick | A |
 
+Movement and jaws can be rebound under **Settings → Controls**. The aim keys are fixed.
+
 Move to start. Your tong remembers its last aim. Close with the tips near a patty to
 grab it or steal it after a brief grace period. Carrying slows you down. Open tongs
 pass through a patty. Close early and swing to bat a loose patty.

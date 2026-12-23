@@ -63,7 +63,7 @@ fn hold_carry_scores_home_and_dancers_clear_on_restart() {
 #[test]
 fn toggle_aim_persists_without_moving_second_player_and_second_tap_shoots() {
     let mut harness = approach();
-    harness.game_mut().settings.toggle_grip = true;
+    harness.context(|_, ctx| crate::menu::choose_toggled_jaws(ctx.settings));
     harness.step(FRAME, &[KeyPressed(Space)]);
     harness.step(FRAME, &[KeyReleased(Space), KeyPressed(ArrowLeft)]);
     harness.step(FRAME, &[KeyReleased(ArrowLeft)]);
@@ -150,18 +150,6 @@ fn every_cpu_can_finish_an_uncontested_rally() {
         }
         assert_eq!(harness.game().score.right, 1, "{difficulty:?}");
     }
-}
-
-#[test]
-fn settings_cycle_and_restart_preserves_the_choice() {
-    let mut harness = kickoff();
-    harness.game_mut().state = GameState::Settings { selection: 0 };
-    harness.step(FRAME, &[KeyPressed(Space)]);
-    assert!(harness.game().settings.toggle_grip);
-    harness.context(|game, ctx| game.start_match(ctx));
-    harness.step(FRAME, &[KeyPressed(KeyW)]);
-    assert!(!harness.game().tongs.left.closed);
-    assert!(harness.game().settings.toggle_grip);
 }
 
 #[test]

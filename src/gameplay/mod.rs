@@ -43,15 +43,18 @@ impl PongGame {
 
         // F1 toggles the collider debug overlay. Magenta outlines render on
         // top of sprites so any sprite-vs-collider mismatch is obvious.
-        if ctx.input.is_key_just_pressed(KeyCode::F1) {
+        if ctx.input.is_key_just_pressed(KeyCode::F1) && !self.pause.settings_open() {
             self.debug_colliders = !self.debug_colliders;
         }
 
         // Pause gate: while paused the whole match is frozen — no physics
         // step, no input, no timers; the overlay is drawn in the UI pass.
         if matches!(self.state, GameState::Serving | GameState::Playing) {
-            let action = self.pause.update(ctx.players, ctx.input, ctx.window_size);
+            let action = self.pause.update_with_settings(ctx);
             ctx.time_scale = self.pause.time_scale();
+            if self.pause.take_locale_changed() {
+                crate::achievements::register_all(ctx.achievements, ctx.strings);
+            }
             match action {
                 PauseAction::Restart => { self.start_match(ctx); return; }
                 PauseAction::QuitToTitle => { self.reset_to_title(ctx.world); return; }
@@ -64,7 +67,7 @@ impl PongGame {
                 }
                 PauseAction::Idle => {}
             }
-            self.music.follow_pause(ctx, self.pause.is_active());
+            self.music.follow_pause(ctx, self.pause.is_active() && !self.pause.settings_open());
             if self.pause.is_active() {
                 // The frozen scene stays visible under the pause overlay: the engine
                 // holds the backdrop grid still with the rest of the world (it steps on
