@@ -389,11 +389,22 @@ fn a_frame_with_a_paddle_hit_and_a_goal_triggers_the_hit_before_the_goal() {
         game.state = GameState::Playing;
         let scorer = game.spawn_ball(ctx.world, "Second Ball");
         game.balls.extras.push(scorer);
-        let face = crate::jaw::tong_face_x(Side::Left);
-        game.physics.reset_body(hitter, Vec2::new(face + BALL_RADIUS + gap, 0.0));
+        let face = -crate::constants::PADDLE_X + crate::constants::PADDLE_H / 2.0;
+        let tong = game.playfield.left_paddle.unwrap();
+        crate::spawning::lay_tong_jaw(
+            ctx.world,
+            tong,
+            crate::types::Facing::Up,
+            crate::types::Jaw::Closed,
+        );
+        game.settings.toggle_grip = true;
+        game.tongs.left.closed = true;
+        game.physics
+            .reset_body(hitter, Vec2::new(face + BALL_RADIUS + gap, 0.0));
         game.physics.set_velocity(hitter, Vec2::new(-speed, 0.0), 0.0);
         let sensor_inner = GOAL_SENSOR_X - GOAL_SENSOR_W / 2.0;
-        game.physics.reset_body(scorer, Vec2::new(sensor_inner - BALL_RADIUS - gap, 180.0));
+        game.physics
+            .reset_body(scorer, Vec2::new(sensor_inner - BALL_RADIUS - gap, 0.0));
         game.physics.set_velocity(scorer, Vec2::new(speed, 0.0), 0.0);
         scorer
     });
@@ -502,13 +513,20 @@ fn actual_movement_sounds_on_onset_and_reversal_but_not_hold_stationary_or_wall(
 fn both_humans_and_cpu_use_the_moving_tongs_source() {
     let mut harness = in_a_match(&repository_assets());
     harness.context(|game, _| game.settings.mode = crate::types::GameMode::TwoPlayer);
-    harness.step(FRAME, &[InputEvent::KeyPressed(KeyCode::KeyW), InputEvent::KeyPressed(KeyCode::ArrowUp)]);
+    harness.step(
+        FRAME,
+        &[
+            InputEvent::KeyPressed(KeyCode::KeyW),
+            InputEvent::KeyPressed(KeyCode::KeyI),
+        ],
+    );
     assert_eq!(harness.game().music.counts.moves, 2);
     for tong in [harness.game().playfield.left_paddle, harness.game().playfield.right_paddle] {
         assert!(harness.sound_sources().source_of(tong.unwrap()).is_some());
     }
     let mut cpu = in_a_match(&repository_assets());
     cpu.context(|game, ctx| {
+        game.state = GameState::Playing;
         let ball = game.balls.primary.unwrap();
         game.physics.reset_body(ball, Vec2::new(0.0, 150.0));
         ctx.world.get_mut::<Transform2D>(ball).unwrap().position.y = 150.0;
@@ -553,11 +571,22 @@ fn movement_and_contact_and_goal_coexist_in_one_physics_frame() {
         game.state = GameState::Playing;
         let scorer = game.spawn_ball(ctx.world, "Second Ball");
         game.balls.extras.push(scorer);
-        let face = crate::jaw::tong_face_x(Side::Left);
-        game.physics.reset_body(hitter, Vec2::new(face + BALL_RADIUS + gap, 0.0));
+        let face = -crate::constants::PADDLE_X + crate::constants::PADDLE_H / 2.0;
+        let tong = game.playfield.left_paddle.unwrap();
+        crate::spawning::lay_tong_jaw(
+            ctx.world,
+            tong,
+            crate::types::Facing::Up,
+            crate::types::Jaw::Closed,
+        );
+        game.settings.toggle_grip = true;
+        game.tongs.left.closed = true;
+        game.physics
+            .reset_body(hitter, Vec2::new(face + BALL_RADIUS + gap, 0.0));
         game.physics.set_velocity(hitter, Vec2::new(-speed, 0.0), 0.0);
         let sensor_inner = GOAL_SENSOR_X - GOAL_SENSOR_W / 2.0;
-        game.physics.reset_body(scorer, Vec2::new(sensor_inner - BALL_RADIUS - gap, 180.0));
+        game.physics
+            .reset_body(scorer, Vec2::new(sensor_inner - BALL_RADIUS - gap, 0.0));
         game.physics.set_velocity(scorer, Vec2::new(speed, 0.0), 0.0);
         scorer
     });

@@ -24,7 +24,7 @@ This is a single-crate game (`insiculous_pong`) built on the in-house `insiculou
 
 **Editor naming:** every spawned entity gets a `Name` component (e.g. "Left Paddle", "Ball 2", "Power-Up (Speed Boost)") so the editor hierarchy is readable — keep this when adding new entities. `Name` is re-exported through `engine_core::prelude`.
 
-**The game steps physics itself.** `PongGame` owns a `PhysicsSystem` and calls `self.physics.update(&mut ctx.world, ctx.delta_time)` inside `update_gameplay()`. Collision events are snapshotted into a `Vec` once per frame and all consumers (goals, power-ups) read that slice — never re-read `collision_events()` mid-frame. Paddles are kinematic bodies moved via `set_kinematic_target`; balls are dynamic with CCD, zero damping, and restitution 1.0; goals are static sensor colliders just off-screen.
+**The game steps physics itself.** `PongGame` owns a `PhysicsSystem` and calls `self.physics.update(&mut ctx.world, ctx.delta_time)` inside `update_gameplay()`. Collision events are snapshotted into a `Vec` once per frame and all consumers (goals, power-ups) read that slice — never re-read `collision_events()` mid-frame. Paddles are kinematic bodies moved via `set_kinematic_target`; balls are dynamic with CCD, zero damping, and restitution 1.0; goals are static sensor colliders on the grates.
 
 **Coordinate and scale conventions (the main trap):**
 - World origin is screen center; window is 800×600 (`WIN_W`/`WIN_H`).
@@ -40,12 +40,12 @@ This is a single-crate game (`insiculous_pong`) built on the in-house `insiculou
 
 **Paths:** assets and saves resolve through `game_root()` in main.rs (exe directory if it contains `assets/`, else `CARGO_MANIFEST_DIR`), so `cargo run` works from any cwd. Achievements persist to `saves/pong_achievements.json`; achievement definitions and unlock logic live in `achievements.rs` and register with the engine's achievement system in `register_achievements()`, which the engine calls before the window opens; `cargo run -- --achievements-manifest <path>` exports the list.
 
-**Localization (Jul 2026):** every player-facing string goes through `ctx.strings.tr("key")`; the tables live in `assets/locales/{en,pirate}.ron` (engine loads them via the default `locales` dir under the asset base). Both files MUST define the same key set — `locale_files_have_matching_keys` in achievements.rs enforces it. The title menu's "Language" item cycles locales and re-registers achievements (id-keyed insert refreshes names/descriptions without touching unlocks; keys are `ach.<id>.name`/`ach.<id>.desc`). Pirate's locale file names `fonts/BlackSamsGold-ej5e.ttf`, so switching also swaps the game font. The pause overlay localizes via `PauseMenu::draw_labeled` + `PauseMenuLabels`; difficulty/chaos menu labels come from `Difficulty::label_key()` / `chaos_label_key()` in types.rs.
+**Localization (Jul 2026):** every player-facing string goes through `ctx.strings.tr("key")`; the tables live in `assets/locales/{en,pirate}.ron` (engine loads them via the default `locales` dir under the asset base). Both files MUST define the same key set — `locale_files_have_matching_keys` in achievements.rs enforces it. The Settings menu’s "Language" item cycles locales and re-registers achievements (id-keyed insert refreshes names/descriptions without touching unlocks; keys are `ach.<id>.name`/`ach.<id>.desc`). Pirate's locale file names `fonts/BlackSamsGold-ej5e.ttf`, so switching also swaps the game font. The pause overlay localizes via `PauseMenu::draw_labeled` + `PauseMenuLabels`; difficulty/chaos menu labels come from `Difficulty::label_key()` / `chaos_label_key()` in types.rs.
 
 ## Tong (landed 2026-09-15)
 
 Pong is the **first of the six Phase G Deion re-skins**, and the build is no longer neon: the
-paddles are **living tongs**, the ball is a **meatball with eyes**, the goals are **grills**
+paddles are **living tongs**, the ball is a **patty with eyes**, the goals are **grills**
 behind them, the floor is a **countertop tile** and the walls are **rails**. In-game the game is
 **Tong** (`title.window` in both locale files); the site names it **Tong** at `/games/tong/`, the
 former `/games/pong/` redirecting there, and its web save keys are `beinsiculous.games.tong.*`, with
@@ -65,7 +65,7 @@ the former `beinsiculous.games.pong.*` keys read at boot.
   | subject | cell | collider | anchor |
   |---|---|---|---|
   | tong (left / right) | 64×96 | the jaw pose the drawn frame is (table below) | centred |
-  | meatball | 48×64 | circle r 15.5 | (−0.5, +10.5) — the body sits low, fire above it |
+  | meatball | 48×48 | circle r 15.5 | (−0.5, +8.5) — the body sits low, fire above it |
   | grill | 96×192 | none — the goal sensor scores | centred |
   | pickup (flame / knife) | 32×32 | circle r 12 (the unchanged `POWERUP_SIZE`) | centred; the art's own 1 px is deliberately not applied |
   | court tile / wall rail | 64×64 / 64×16 | none | centred |
@@ -87,8 +87,7 @@ the former `beinsiculous.games.pong.*` keys read at boot.
 
   A tip's centre is half its mouth plus half a pad (5.5 px) out from the axis, so the mouth is
   the whole of what closes, and the pad capsules' inner faces *are* the mouth. Every mouth is
-  narrower than the meatball, so a closing jaw can never take a ball in: the bite is a tip
-  deflection. The `_down` collider is the `_up` one mirrored in y, which is how the art draws it
+  narrower than the meatball, so a grip attaches the patty to the tips without wedging it between the arms. The `_down` collider is the `_up` one mirrored in y, which is how the art draws it
   too: both tongs are one body, carried both ways up.
 
   **The collider follows the drawn frame.** `clip_poses` gives a pose per clip frame, and each
@@ -113,37 +112,17 @@ the former `beinsiculous.games.pong.*` keys read at boot.
   `TONG_CLOSED` is a state like any other: a shut jaw is something the tong rests at, not a pose
   passed through.
 
-  **The player works the jaws.** Up and down move a tong; its horizontal axis works the jaw —
-  toward the court closes and away opens, and the press sticks until the stick asks the other
-  way (past a 0.5 dead zone, inside which the held jaw stands). Both players push at the ball to
-  bite. The face follows the vertical axis, turned only from a resting jaw so no clip restarts
-  under the tong. **A contact changes nothing**: physics bounces the meatball and the jaw goes on
-  doing what it was told. A goal against sets `scored_on` in the facing that tong wears, flares
-  the grill behind it, and burns the fire on the conceded side's goal line.
+  **Scramble controls.** See README for both layouts. Each tong moves freely and
+  rotates its body and sprite together. The held aim determines the tip position.
+  Open jaws and held patties are sensors. A fresh close can grab or steal, and a
+  closed jaw can bat. Hold and Toggle are saved outside editor sessions. Each grill
+  awards its own side and each point adds an animated burger at the bottom.
 
-  The CPU works its jaw by policy: it shuts when the ball's time to its face is inside Medium's
-  0.45 s or Hard's 0.6 s, and opens only when the ball's return leaves a whole open and close to
-  spare. Its face turns toward a ball beyond the tong's own end (`CPU_FACE_TURN_DISTANCE`, half
-  the tong) and holds for one alongside, where the chase reverses by a pixel or two every frame
-  and a face that followed it would flap. **Easy never opens** — its jaw rests shut, a parameter of its machine, so a goal against
-  it plays `scored_on` and comes back shut. A serve resets both jaws' asked-for state to the
-  match's rest, so a bite asked for in the last rally and since released is not carried into
-  the next one — a stick still pushing is still asking. Only a
-  `started` event is a hit: the engine reports a pair by diffing each step's contact set against
-  the last, so a jaw rebuilt under a ball it already touches emits no new start and a rebuild
-  never echoes a hit. The **flame** toasts the meatball it catches (the Insane speed step
-  no longer does) and the boost's expiry is what un-toasts it; the **knife**'s extra ball spawns
-  from the collecting ball, so the meatball visibly splits.
 - **1× and pixel-snapped** (`GameConfig::with_pixel_snap(true)`, D1): one art pixel per window
   pixel at `RENDER_UNIT = 80`, nearest filtering, no faked scale. Every art sprite is drawn white
   with emissive 0 — only the particle bursts keep a paddle-side colour.
-- **The measured playfield** (all in `src/constants.rs`, derived from the art in
-  `review/art-revamp/report-4.md`): the goal line is the court's edge (`COURT_HALF_W = 400`) and
-  the goal sensor's box begins on it at `GOAL_SENSOR_X = 410`; the walls' inner face is at ±280;
-  the tongs stand at `PADDLE_X = 350`, far enough in that a meatball resting on a tong is not
-  already inside the sensor and the tong's whole 64 px cell clears it; `PADDLE_MAX_Y = 241` puts
-  the tong's art top on the wall's face; `GRILL_X = 352` puts a grill's cell flush with the goal
-  line. Inline tests in `constants.rs` pin those relations.
+- **Playfield.** Tongs start at ±200 facing midfield. Grill sensors are 48×112
+  at ±336. Misses rebound and invalid positions reset without points.
 - **Open-hood grills:** the overhead charcoal carts have an outward-opening hood,
   a warming rack and slatted side shelves. Their 96×192 cells draw at native size;
   `idle` and `score` retain four 100 ms frames each. For visual sizing in the editor,
@@ -189,8 +168,7 @@ the beat and the telemetry. The constants are in `src/constants.rs`, the tests i
   the goal on a low punch synth, so a goal continues the tune where the rally left it. Two balls
   hitting in one frame are two hits, and a frame holding a hit and a goal at the sensor
   triggers the hit before the goal — the hit pass runs before the scoring pass (`music_tests.rs` reads
-  the order from `Music.triggered`, the test builds' record of the frame's calls); a ball
-  that escaped the court is scored by the safety net before either pass. A move up or down in the
+  the order from `Music.triggered`, the test builds' record of the frame's calls); a miss outside the grates rebounds. A move up or down in the
   pause menu triggers `menu` on the menu's source, the `jam` counter-line (`Loop` too); it
   reads `MenuInput`, never the menu's selection, which follows a resting pointer, and the frame
   the menu opens jams nothing.

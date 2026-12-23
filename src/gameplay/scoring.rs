@@ -1,12 +1,12 @@
 //! Goal detection and scoring: how a tong and a grill react to a hit and to a goal,
 //! point awards, the between-points respawn, and the match win condition.
 
-use engine_core::prelude::*;
+use super::{entity_position, ripple_grid};
 use crate::constants::*;
 use crate::effects;
 use crate::spawning::{goal_fire_machine, spawn_effect};
 use crate::types::*;
-use super::{entity_position, ripple_grid};
+use engine_core::prelude::*;
 
 /// One frame's collisions, sorted into the two things scoring does with them.
 pub(crate) struct FrameCollisions {
@@ -16,88 +16,72 @@ pub(crate) struct FrameCollisions {
     pub(crate) balls_scored: Vec<(EntityId, Side)>,
 }
 
-/// The side a ball that left the court conceded on: the goal it went out past, read
-/// from its own x. A position that is not a number is not on the right, so it reads as
-/// the left — the rule this path has always scored by.
-pub(crate) fn escaped_goal_conceded(position: Vec2) -> Side {
-    if position.x >= 0.0 {
-        Side::Right
-    } else {
-        Side::Left
-    }
-}
-
-/// Where a goal's fire burns: on the **conceded** side's goal line, the meatball's
-/// edge on it and in front of the grill behind the tong, at the height the ball
-/// crossed — held inside the walls, and level with the court's middle when there is
-/// no crossing to read (a ball the engine could not place).
-///
-/// The side is the goal's, never the scorer's: the fire marks the mouth that was
-/// beaten (D14).
-pub(crate) fn goal_fire_position(conceded: Side, crossed_at: Option<Vec2>) -> Vec2 {
-    let x = match conceded {
-        Side::Left => -(COURT_HALF_W - BALL_RADIUS),
-        Side::Right => COURT_HALF_W - BALL_RADIUS,
-    };
-    let limit = COURT_HALF_H - BALL_RADIUS;
-    let y = crossed_at
-        .filter(|at| at.y.is_finite())
-        .map_or(0.0, |at| at.y.clamp(-limit, limit));
-    Vec2::new(x, y)
-}
-
 impl PongGame {
     pub(crate) fn check_goals(&mut self, ctx: &mut GameContext, collisions: &[CollisionData]) {
-        if self.playfield.left_goal.is_none()
-            || self.playfield.right_goal.is_none()
-            || self.playfield.left_paddle.is_none()
-            || self.playfield.right_paddle.is_none()
-        {
+        let balls = self.balls.all();
+        // Sensor-only jaws and carried patties can overlap without batting.
+        let physical: Vec<_> = collisions
+            .iter()
+            .filter(|collision| {
+                [Side::Left, Side::Right].into_iter().all(|side| {
+                    let tong = self.playfield.paddle(side).unwrap();
+                    !balls.iter().any(|&ball| {
+                        collision.event.involves(ball, tong)
+                            && (ctx
+                                .world
+                                .get::<Collider>(tong)
+                                .is_none_or(|shape| shape.is_sensor)
+                                || ctx
+                                    .world
+                                    .get::<Collider>(ball)
+                                    .is_none_or(|shape| shape.is_sensor))
+                    })
+                })
+            })
+            .cloned()
+            .collect();
+        let mut found = self.handle_paddle_hits_and_collect_goals(&physical, &balls);
+        self.spawn_paddle_hit_visuals(ctx, &found.paddle_hits);
+        // A held sensor can move on a frame without a physics step.
+        for ball in balls {
+            if found.balls_scored.iter().any(|&(scored, _)| scored == ball) {
+                continue;
+            }
+            let Some(position) = entity_position(ctx.world, ball) else {
+                continue;
+            };
+            for side in [Side::Left, Side::Right] {
+                let goal = if side == Side::Left {
+                    self.playfield.left_goal
+                } else {
+                    self.playfield.right_goal
+                };
+                let Some(center) = goal.and_then(|id| entity_position(ctx.world, id)) else {
+                    continue;
+                };
+                if (position - center)
+                    .abs()
+                    .cmple(Vec2::new(GOAL_SENSOR_W, GRATE_HEIGHT) * 0.5)
+                    .all()
+                {
+                    found.balls_scored.push((ball, side));
+                }
+            }
+        }
+        if found.balls_scored.is_empty() {
             return;
         }
-
-        let any_escape_scored = self.score_escaped_balls(ctx);
-
-        // Work from the post-escape-cleanup set so the logic below never
-        // sees a torn-down ball.
-        let all_balls = self.balls.all();
-
-        let found = self.handle_paddle_hits_and_collect_goals(collisions, &all_balls);
-        self.spawn_paddle_hit_visuals(ctx, &found.paddle_hits);
-
-        for &(ball, side) in &found.balls_scored {
+        // Simultaneous winners play on to a clear lead.
+        let scored = found.balls_scored;
+        for &(ball, side) in &scored {
             self.score_ball(ctx, ball, side);
         }
-
-        // If no balls remain, reset to serving
-        if self.balls.is_empty() && (any_escape_scored || !found.balls_scored.is_empty()) {
+        if self.balls.is_empty() {
             self.respawn_for_serve(ctx.world);
+            for (_, side) in scored {
+                self.react_to_goal_against(ctx.world, side.opposite());
+            }
         }
-    }
-
-    /// Safety net: any ball whose transform escaped the playfield (or went
-    /// NaN/infinite) counts as scored for the opposite side. At extreme
-    /// Insane-mode speeds a ball can tunnel past the goal sensor before
-    /// the physics engine emits an intersection event. Tear these down
-    /// IMMEDIATELY so the rest of the frame (collision loop, paddle-hit
-    /// boosts, powerup checks) never operates on an already-dead ball.
-    fn score_escaped_balls(&mut self, ctx: &mut GameContext) -> bool {
-        let mut any_scored = false;
-        let bound_x = WIN_W / 2.0 + 60.0;
-        let bound_y = WIN_H / 2.0 + 60.0;
-        for ball in self.balls.all() {
-            let Some(pos) = entity_position(ctx.world, ball) else { continue };
-            let escaped = !pos.x.is_finite()
-                || !pos.y.is_finite()
-                || pos.x.abs() > bound_x
-                || pos.y.abs() > bound_y;
-            if !escaped { continue; }
-
-            // A ball off the court still crossed a line: which one its own x decides.
-            self.concede_goal(ctx, ball, escaped_goal_conceded(pos), Some(pos));
-            any_scored = true;
-        }
-        any_scored
     }
 
     /// React to this frame's collisions: a tong that really returned a ball reports
@@ -117,43 +101,56 @@ impl PongGame {
         let right_goal = self.playfield.right_goal.unwrap();
 
         let insane = self.settings.chaos.is_insane();
-        let mut found = FrameCollisions { paddle_hits: Vec::new(), balls_scored: Vec::new() };
-        let mut insane_hits: Vec<EntityId> = Vec::new();
+        let mut found = FrameCollisions {
+            paddle_hits: Vec::new(),
+            balls_scored: Vec::new(),
+        };
+        let mut bats: Vec<EntityId> = Vec::new();
 
         // Only a `started` is a hit. The engine reports a pair by diffing the step's
         // contact set against the last one, so a jaw whose collider is rebuilt under a
         // ball it already touches emits no new start — a rebuild never echoes a hit.
         for collision in collisions {
-            if !collision.event.started { continue; }
+            if !collision.event.started {
+                continue;
+            }
             for &b in all_balls {
                 let mut hit_paddle = false;
                 for (tong, side) in [(left_paddle, Side::Left), (right_paddle, Side::Right)] {
-                    if !collision.event.involves(b, tong) { continue; }
+                    if !collision.event.involves(b, tong) {
+                        continue;
+                    }
                     self.score.last_touch = Some(side);
                     found.paddle_hits.push((b, side));
                     hit_paddle = true;
                 }
-                if hit_paddle && insane {
-                    insane_hits.push(b);
+                if hit_paddle {
+                    bats.push(b);
                 }
                 let already_scored = found.balls_scored.iter().any(|(bb, _)| *bb == b);
                 if !already_scored {
                     if collision.event.involves(b, left_goal) {
-                        found.balls_scored.push((b, Side::Right));
-                    } else if collision.event.involves(b, right_goal) {
                         found.balls_scored.push((b, Side::Left));
+                    } else if collision.event.involves(b, right_goal) {
+                        found.balls_scored.push((b, Side::Right));
                     }
                 }
             }
         }
 
-        // Apply Insane speed doubling — bump the per-ball multiplier, then
-        // immediately boost current velocity so the new clamp takes effect.
-        for b in insane_hits {
-            let mult = self.balls.speed_mult.entry(b).or_insert(1.0);
-            *mult *= 2.0;
-            if let Some((vel, ang)) = self.physics.get_body_velocity(b) {
-                self.physics.set_velocity(b, vel * 2.0, ang);
+        // A bat supplies a new velocity, replacing any earlier boosted shot.
+        for ball in bats {
+            let factor = if insane { 2.0 } else { 1.0 };
+            if insane {
+                let multiplier = self.balls.speed_mult.entry(ball).or_insert(1.0);
+                *multiplier = (*multiplier * factor).min(MAX_SPEED / SHOT_SPEED);
+            }
+            if let Some((velocity, angular)) = self.physics.get_body_velocity(ball) {
+                let original = self.balls.before_boost.remove(&ball);
+                let speed = original.unwrap_or_else(|| velocity.length()) * factor;
+                let speed = self.boosted_speed(ball, speed);
+                self.physics
+                    .set_velocity(ball, velocity.normalize_or_zero() * speed, angular);
             }
         }
 
@@ -169,15 +166,22 @@ impl PongGame {
 
         let mut hit_events: Vec<(Vec2, Vec4, Vec2)> = Vec::new();
         for &(ball, side) in hits {
-            let (paddle_color, paddle_x) = match side {
-                Side::Left => (LEFT_COLOR, -PADDLE_X),
-                Side::Right => (RIGHT_COLOR, PADDLE_X),
+            let paddle_color = if side == Side::Left {
+                LEFT_COLOR
+            } else {
+                RIGHT_COLOR
             };
-            let Some(ball_pos) = entity_position(ctx.world, ball) else { continue };
-            // Normal points from the paddle toward the ball — i.e. the
-            // direction the ball is bouncing in. That's the cone direction
-            // for the spray.
-            let normal = (ball_pos - Vec2::new(paddle_x, ball_pos.y)).normalize_or_zero();
+            let Some(ball_pos) = entity_position(ctx.world, ball) else {
+                continue;
+            };
+            let Some(origin) = self
+                .playfield
+                .paddle(side)
+                .and_then(|id| entity_position(ctx.world, id))
+            else {
+                continue;
+            };
+            let normal = (ball_pos - origin).normalize_or_zero();
             hit_events.push((ball_pos, paddle_color, normal));
         }
         for (pos, color, normal) in hit_events {
@@ -219,14 +223,7 @@ impl PongGame {
         self.concede_goal(ctx, ball, scorer.opposite(), crossed_at);
     }
 
-    /// One goal's consequences, whichever path found it: the grill behind the
-    /// conceding tong flares, that tong wears its angry pose in the facing it has,
-    /// the fire burns on the conceded goal line, the point is awarded, and the ball
-    /// is torn down.
-    ///
-    /// The fire is a looping effect with a lifetime of its own, so it outlives the
-    /// immediate respawn (`respawn_for_serve` is called in this same frame) and is
-    /// ended by the next serve or by its timer.
+    /// The winning grill flares and the opposing tong reacts.
     pub(crate) fn concede_goal(
         &mut self,
         ctx: &mut GameContext,
@@ -234,10 +231,16 @@ impl PongGame {
         conceded: Side,
         crossed_at: Option<Vec2>,
     ) {
-        let fire_at = goal_fire_position(conceded, crossed_at);
+        let fire_at = crossed_at.unwrap_or_default();
         let fire = spawn_effect(
-            ctx.world, "Goal Fire", &MEATBALL, &self.sheets.meatball, fire_at,
-            goal_fire_machine(), Some(GOAL_FIRE_LIFETIME));
+            ctx.world,
+            "Goal Fire",
+            &MEATBALL,
+            &self.sheets.meatball,
+            fire_at,
+            goal_fire_machine(),
+            Some(GOAL_FIRE_LIFETIME),
+        );
         self.transient_visuals.push(fire);
 
         self.react_to_goal_against(ctx.world, conceded);
@@ -247,15 +250,12 @@ impl PongGame {
             ctx.emit_room_cue(&RoomCue::haptic(PlayerId::P2, "score"));
         }
         self.score.award_point(conceded.opposite());
+        self.add_dancer(ctx.world, conceded.opposite());
         self.destroy_ball(ctx.world, ball);
     }
 
-    /// The side that conceded a goal: its grill flares and its tong takes the angry
-    /// pose, in the facing it is wearing so the reaction is drawn the way that tong
-    /// stands. `scored_on` outranks the jaw's own motion, and plays out before the
-    /// tong opens again.
     fn react_to_goal_against(&mut self, world: &mut World, conceded: Side) {
-        if let Some(grill) = self.playfield.grill(conceded) {
+        if let Some(grill) = self.playfield.grill(conceded.opposite()) {
             set_clip_state(world, grill, GRILL_SCORE);
         }
         if let Some(tong) = self.playfield.paddle(conceded) {
@@ -265,31 +265,25 @@ impl PongGame {
     }
 
     /// All balls gone — clear transient match state and spawn a fresh primary ball at
-    /// center for the next serve. The detached effects are the serve's to clear, not
-    /// this one's: a goal's fire is meant to burn through `Serving`.
+    /// center for the next serve. The grill fire keeps its own lifetime across kickoff.
     pub(crate) fn respawn_for_serve(&mut self, world: &mut World) {
         self.destroy_all_powerups(world);
         self.power_ups.speed_boost.stop();
         self.score.last_touch = None;
         self.balls.speed_mult.clear();
-        // A serve is a clean slate for the jaws too: a bite asked for in the last
-        // rally and since released is not carried into this one, so no tong shuts
-        // itself after the twitch a goal against it plays. A stick still pushing is
-        // still asking, and gets what it asks for.
-        self.reset_jaw_intents();
-
-        let fresh = self.spawn_ball(world, "Ball");
-        self.balls.primary = Some(fresh);
-        self.physics.reset_body(fresh, Vec2::ZERO);
+        self.balls.primary = Some(self.spawn_ball(world, "Patty"));
+        self.reset_positions(world);
         self.state = GameState::Serving;
     }
 
     pub(crate) fn check_win_condition(&mut self, ctx: &mut GameContext) {
-        if !matches!(self.state, GameState::Playing | GameState::Serving) { return; }
+        if !matches!(self.state, GameState::Playing | GameState::Serving) {
+            return;
+        }
 
-        let winner = if self.score.left >= WIN_SCORE {
+        let winner = if self.score.left >= WIN_SCORE && self.score.left > self.score.right {
             Some(true)
-        } else if self.score.right >= WIN_SCORE {
+        } else if self.score.right >= WIN_SCORE && self.score.right > self.score.left {
             Some(false)
         } else {
             None
@@ -327,7 +321,12 @@ mod tests {
     /// One contact event between a ball and a tong, as the drained slice carries them.
     fn contact(ball: EntityId, tong: EntityId, started: bool, stopped: bool) -> CollisionData {
         CollisionData {
-            event: CollisionEvent { entity_a: ball, entity_b: tong, started, stopped },
+            event: CollisionEvent {
+                entity_a: ball,
+                entity_b: tong,
+                started,
+                stopped,
+            },
             contacts: Vec::new(),
         }
     }
@@ -360,45 +359,10 @@ mod tests {
         assert_eq!(found.paddle_hits, vec![(ball, Side::Left)]);
         let returned = [contact(ball, tong, true, false)];
         let found = game.handle_paddle_hits_and_collect_goals(&returned, &[ball]);
-        assert_eq!(found.paddle_hits, vec![(ball, Side::Left)], "the return after it is a hit too");
-    }
-
-    #[test]
-    fn test_a_goal_burns_on_the_conceded_goal_line() {
-        let line = COURT_HALF_W - BALL_RADIUS;
-        let wall = COURT_HALF_H - BALL_RADIUS;
-
-        // The fire stands on the line the point was conceded on, at the height the
-        // ball crossed — never at the scorer's end.
         assert_eq!(
-            goal_fire_position(Side::Left, Some(Vec2::new(-COURT_HALF_W, 0.0))),
-            Vec2::new(-line, 0.0)
+            found.paddle_hits,
+            vec![(ball, Side::Left)],
+            "the return after it is a hit too"
         );
-        assert_eq!(
-            goal_fire_position(Side::Right, Some(Vec2::new(COURT_HALF_W, 12.0))),
-            Vec2::new(line, 12.0)
-        );
-
-        // A crossing past the wall burns on the wall, and one the engine could not
-        // place burns level with the court's middle rather than off the court.
-        assert_eq!(
-            goal_fire_position(Side::Right, Some(Vec2::new(COURT_HALF_W, WIN_H))),
-            Vec2::new(line, wall)
-        );
-        assert_eq!(goal_fire_position(Side::Left, None), Vec2::new(-line, 0.0));
-        assert_eq!(
-            goal_fire_position(Side::Left, Some(Vec2::new(f32::NAN, f32::NAN))),
-            Vec2::new(-line, 0.0)
-        );
-    }
-
-    #[test]
-    fn test_a_ball_that_left_the_court_conceded_on_the_side_it_went_out() {
-        // Which goal it went past is its own x's to say, and a position that is not a
-        // number is not on the right.
-        assert_eq!(escaped_goal_conceded(Vec2::new(WIN_W, 0.0)), Side::Right);
-        assert_eq!(escaped_goal_conceded(Vec2::new(-WIN_W, 0.0)), Side::Left);
-        assert_eq!(escaped_goal_conceded(Vec2::new(0.0, WIN_H)), Side::Right);
-        assert_eq!(escaped_goal_conceded(Vec2::new(f32::NAN, f32::NAN)), Side::Left);
     }
 }

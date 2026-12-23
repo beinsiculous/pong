@@ -11,11 +11,13 @@ const TONG_CELL: Vec2 = Vec2::new(64.0, 96.0);
 /// The tong's `closed` frame — frame 5 of the sheet: 22 x 78, centred in its cell.
 const TONG_CLOSED_BOUNDS: (Vec2, Vec2) = (Vec2::new(21.0, 9.0), Vec2::new(43.0, 87.0));
 
-const MEATBALL_CELL: Vec2 = Vec2::new(48.0, 64.0);
-/// The meatball's `idle` frame's body — frame 0 of the sheet: 31 x 31, sitting low so
-/// `on_fire` has room above it. Identical in every `idle` and `toasted` frame, so the
-/// anchor is stable across the animation.
-const MEATBALL_BODY_BOUNDS: (Vec2, Vec2) = (Vec2::new(9.0, 27.0), Vec2::new(40.0, 58.0));
+const MEATBALL_CELL: Vec2 = Vec2::new(48.0, 48.0);
+const MEATBALL_BODY_BOUNDS: (Vec2, Vec2) = (Vec2::new(9.0, 20.0), Vec2::new(40.0, 45.0));
+pub(crate) const BURGER: SheetSpec = SheetSpec {
+    path: "sprites/ai_tong_burger.aseprite",
+    cell: Vec2::new(32.0, 32.0),
+    bounds: (Vec2::ZERO, Vec2::new(32.0, 32.0)),
+};
 
 const GRILL_CELL: Vec2 = Vec2::new(96.0, 192.0);
 /// The open-hood grill's idle frame: 88 x 176, centred in its cell.
@@ -46,7 +48,7 @@ pub(crate) const TONG_RIGHT: SheetSpec = SheetSpec {
     bounds: TONG_CLOSED_BOUNDS,
 };
 pub(crate) const MEATBALL: SheetSpec = SheetSpec {
-    path: "sprites/ai_tong_meatball.aseprite",
+    path: "sprites/ai_tong_patty.aseprite",
     cell: MEATBALL_CELL,
     bounds: MEATBALL_BODY_BOUNDS,
 };
@@ -99,10 +101,17 @@ pub(crate) const WALL_THICKNESS: f32 = 20.0;
 /// The walls' inner face: the court's top and bottom edge.
 pub(crate) const COURT_HALF_H: f32 = WIN_H / 2.0 - WALL_INSET - WALL_THICKNESS / 2.0;
 
-/// The goal sensor: a full-height box whose inner edge sits on the goal line, so a
-/// point is awarded the moment the meatball's edge crosses it.
-pub(crate) const GOAL_SENSOR_W: f32 = 20.0;
-pub(crate) const GOAL_SENSOR_X: f32 = COURT_HALF_W + GOAL_SENSOR_W / 2.0;
+/// Grates face inward, with the hoods outside the playable target.
+pub(crate) const GOAL_SENSOR_W: f32 = 48.0;
+pub(crate) const GOAL_SENSOR_X: f32 = GRILL_X - 16.0;
+pub(crate) const GRATE_HEIGHT: f32 = 112.0;
+pub(crate) const GRIP_REACH: f32 = 40.0;
+pub(crate) const GRIP_RADIUS: f32 = 27.0;
+pub(crate) const STEAL_GRACE: f32 = 0.32;
+pub(crate) const CARRY_SPEED: f32 = 0.65;
+pub(crate) const CPU_SHOT_DISTANCE: f32 = 105.0;
+pub(crate) const SHOT_SPEED: f32 = 580.0;
+pub(crate) const MAX_SPEED: f32 = 1200.0;
 
 /// The tong's collider — the closed tong's measured box as a vertical capsule: 22
 /// wide, 78 tall. Its rounded caps give an edge hit a real angle, and its footprint
@@ -115,25 +124,15 @@ pub(crate) const PADDLE_H: f32 = TONG_CLOSED_BOUNDS.1.y - TONG_CLOSED_BOUNDS.0.y
 pub(crate) const BALL_SIZE: f32 = MEATBALL_BODY_BOUNDS.1.x - MEATBALL_BODY_BOUNDS.0.x;
 pub(crate) const BALL_RADIUS: f32 = BALL_SIZE / 2.0;
 
-/// Whole pixels of daylight between a meatball resting on a tong's face and the goal
-/// line. The tong's face is `PADDLE_X + PADDLE_W/2`, a resting meatball reaches
-/// `BALL_SIZE` further, and the goal sensor's box begins at the line: without this
-/// clearance a ball the player is holding would already be scoring.
-const GOAL_LINE_DAYLIGHT: f32 = 8.0;
-
-/// The tongs' centre. The section derived 350: the closed tong's 64 px cell then
-/// reaches 382, its collider box 361 and a resting meatball's far edge 392 — all
-/// inside the goal line at 400, where the un-narrowed 370 left the cell at 402 and a
-/// resting meatball overlapping the sensor.
-pub(crate) const PADDLE_X: f32 = COURT_HALF_W - PADDLE_W / 2.0 - BALL_SIZE - GOAL_LINE_DAYLIGHT;
+pub(crate) const PADDLE_X: f32 = 200.0;
 
 /// How far a tong may travel before its art would cross the wall.
 pub(crate) const PADDLE_MAX_Y: f32 = COURT_HALF_H - PADDLE_H / 2.0;
 
-pub(crate) const PADDLE_SPEED: f32 = 450.0;
+pub(crate) const PADDLE_SPEED: f32 = 400.0;
 
 pub(crate) const BALL_INITIAL_SPEED: f32 = 250.0;
-pub(crate) const BALL_MAX_SPEED: f32 = 500.0;
+
 
 /// The open-hood grill's outer cell edge sits flush with the goal line. Its grate
 /// extends underneath the tong; the visual prop has no collider of its own.
@@ -234,7 +233,8 @@ mod tests {
         let sheets = [
             (&TONG_LEFT, tong_machines(), (4, 7)),
             (&TONG_RIGHT, tong_machines(), (4, 7)),
-            (&MEATBALL, vec![meatball_machine(), goal_fire_machine()], (4, 3)),
+            (&MEATBALL, vec![meatball_machine(), goal_fire_machine()], (4, 6)),
+            (&BURGER, Vec::new(), (4, 4)),
             (&GRILL_LEFT, vec![grill_machine()], (4, 2)),
             (&GRILL_RIGHT, vec![grill_machine()], (4, 2)),
             (&PICKUP_FLAME, vec![pickup_machine(), collect_machine()], (4, 2)),
@@ -291,34 +291,16 @@ mod tests {
 
         // The art lands on the collider: the tongs and the grills are centred in their
         // cells, and the meatball's body — which sits low so the fire has room above it
-        // — draws the cell half a pixel right and ten and a half up.
+        // — draws the cell half a pixel right and eight and a half up.
         assert_eq!(TONG_LEFT.sprite_offset(), Vec2::ZERO);
         assert_eq!(TONG_RIGHT.sprite_offset(), Vec2::ZERO);
         assert_eq!(GRILL_LEFT.sprite_offset(), Vec2::ZERO);
-        assert_eq!(MEATBALL.sprite_offset(), Vec2::new(-0.5, 10.5));
+        assert_eq!(MEATBALL.sprite_offset(), Vec2::new(-0.5, 8.5));
     }
 
     #[test]
-    fn test_a_tong_and_its_goal_sensor_never_intersect() {
-        // The sensor's box begins on the goal line, and both the tong's collider box and
-        // its whole 64 px cell stop short of it. At the un-narrowed 370 the cell reached
-        // 402 into a sensor starting at 400.
-        let sensor_inner_x = GOAL_SENSOR_X - GOAL_SENSOR_W / 2.0;
-        assert_eq!(sensor_inner_x, COURT_HALF_W, "the sensor's box starts at the goal line");
-
-        let collider_edge = PADDLE_X + PADDLE_W / 2.0;
-        let cell_edge = PADDLE_X + TONG_CELL.x / 2.0;
-        assert!(collider_edge < sensor_inner_x, "the tong's collider at {collider_edge}");
-        assert!(cell_edge < sensor_inner_x, "and the art's whole cell at {cell_edge}");
-    }
-
-    #[test]
-    fn test_a_meatball_resting_on_a_tong_is_inside_the_goal_line() {
-        // The point is awarded the moment a meatball's edge crosses the line, so a ball
-        // the player is holding must not be there: the tong's face, plus one meatball's
-        // width, plus the daylight, is as far as the tong may stand.
-        let resting_edge = PADDLE_X + PADDLE_W / 2.0 + BALL_SIZE;
-        assert!(resting_edge + GOAL_LINE_DAYLIGHT <= COURT_HALF_W);
+    fn kickoff_clears_both_grates() {
+        const { assert!(PADDLE_X + GRIP_REACH + BALL_RADIUS < GOAL_SENSOR_X - GOAL_SENSOR_W / 2.0) };
     }
 
     #[test]
@@ -328,9 +310,9 @@ mod tests {
         assert_eq!(PADDLE_W, 22.0);
         assert_eq!(PADDLE_H, 78.0);
         assert_eq!(BALL_RADIUS, 15.5);
-        assert_eq!(PADDLE_X, 350.0);
+        assert_eq!(PADDLE_X, 200.0);
         assert_eq!(PADDLE_MAX_Y, 241.0);
-        assert_eq!(GOAL_SENSOR_X, 410.0);
+        assert_eq!(GOAL_SENSOR_X, 336.0);
         assert_eq!(GRILL_X, 352.0);
         assert_eq!(COURT_HALF_H, 280.0);
 

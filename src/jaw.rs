@@ -14,7 +14,7 @@
 use engine_core::prelude::*;
 use crate::constants::*;
 use crate::types::{
-    Facing, Jaw, Side, TONG_CLOSED, TONG_CLOSING, TONG_OPEN, TONG_OPENING, TONG_SCORED_ON,
+    Facing, Jaw, TONG_CLOSED, TONG_CLOSING, TONG_OPEN, TONG_OPENING, TONG_SCORED_ON,
 };
 
 // ==== shared tong jaw: begin ====
@@ -162,26 +162,6 @@ pub(crate) fn jaw_collider(jaw: Jaw, facing: Facing) -> ColliderShape {
     };
     tong_pose_collider(pose, facing)
 }
-
-/// A tong's face: the edge of its collider that meets the court, which is what a ball
-/// arrives at and what the CPU measures its time to.
-pub(crate) fn tong_face_x(side: Side) -> f32 {
-    let face = PADDLE_X - PADDLE_W / 2.0;
-    match side {
-        Side::Left => -face,
-        Side::Right => face,
-    }
-}
-
-/// How far past a tong's own end the ball must be before the CPU turns its face to
-/// it: half the tong's height, so a ball alongside the tong — where the chase wobbles
-/// by a pixel or two — leaves the face where it is.
-pub(crate) const CPU_FACE_TURN_DISTANCE: f32 = PADDLE_H / 2.0;
-
-/// One full open and close of a jaw: the `opening` and `closing` clips at three frames
-/// each. A CPU tong only opens when the ball's return leaves it this much and the
-/// chomp's own lead to spare.
-pub(crate) const TONG_JAW_CYCLE: f32 = 0.6;
 
 /// The tong's collider at rest: the closed tong's measured box as a vertical capsule,
 /// 22 wide and 78 tall. Its rounded caps give an edge hit a real angle, and its

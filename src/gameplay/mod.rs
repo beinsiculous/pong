@@ -8,6 +8,7 @@
 
 mod balls;
 mod flow;
+mod grip;
 mod jaws;
 mod paddles;
 mod scoring;
@@ -20,6 +21,7 @@ pub(crate) fn entity_position(world: &World, entity: EntityId) -> Option<Vec2> {
     world.get::<Transform2D>(entity).map(|t| t.position)
 }
 
+#[cfg(test)]
 pub(crate) fn entity_y(world: &World, entity: EntityId) -> f32 {
     world.get::<Transform2D>(entity).map(|t| t.position.y).unwrap_or(0.0)
 }
@@ -78,23 +80,22 @@ impl PongGame {
             self.music.pulse(ctx, grills);
         }
 
-        let tongs = [self.playfield.left_paddle, self.playfield.right_paddle];
-        let before = tongs.map(|tong| tong.map(|entity| entity_y(ctx.world, entity)));
+        self.handle_gameplay_input(ctx);
+        if self.state != GameState::Playing {
+            self.emit_collider_overlay(ctx);
+            return;
+        }
+        let tongs = [
+            self.playfield.left_paddle.unwrap(),
+            self.playfield.right_paddle.unwrap(),
+        ];
+        let before = tongs.map(|tong| entity_position(ctx.world, tong).unwrap_or_default());
         let requested_speeds = self.update_paddles(ctx);
-        // The jaws are worked before the step, so the pose a frame draws is the
-        // pose its physics runs against.
-        self.update_tongs(ctx);
         self.physics.update(ctx.world, ctx.delta_time);
-
-        if matches!(self.state, GameState::Serving | GameState::Playing) {
-            for (index, tong) in tongs.into_iter().enumerate() {
-                if let (Some(tong), Some(previous)) = (tong, before[index]) {
-                    let displacement = entity_y(ctx.world, tong) - previous;
-                    self.music.movement(ctx, index, tong, displacement, requested_speeds[index]);
-                }
-            }
-        } else {
-            self.music.reset_movement();
+        for (index, tong) in tongs.into_iter().enumerate() {
+            let displacement = entity_position(ctx.world, tong).unwrap_or_default() - before[index];
+            self.music
+                .movement(ctx, index, tong, displacement, requested_speeds[index]);
         }
 
         // Drain this frame's collision events once (take = the buffer is
@@ -102,8 +103,7 @@ impl PongGame {
         // no borrow of `self.physics` is held while reacting.
         let collisions: Vec<CollisionData> = self.physics.take_collision_events();
 
-        self.handle_gameplay_input(ctx);
-        self.maintain_all_ball_velocities();
+        self.bound_patties(ctx.world);
         self.check_goals(ctx, &collisions);
         self.check_powerup_collisions(ctx, &collisions);
         self.update_powerup_spawns(ctx);
@@ -123,3 +123,6 @@ impl PongGame {
         }
     }
 }
+
+#[cfg(test)]
+mod scramble_tests;

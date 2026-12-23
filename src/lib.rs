@@ -87,6 +87,7 @@ impl Game for PongGame {
         // block; the PNG and its sidecar are the synced copies under `assets/sprites/`.
         self.sheets.tong_left = load_sheet(ctx.assets, &TONG_LEFT);
         self.sheets.tong_right = load_sheet(ctx.assets, &TONG_RIGHT);
+        self.sheets.burger = load_sheet(ctx.assets, &BURGER);
         self.sheets.meatball = load_sheet(ctx.assets, &MEATBALL);
         self.sheets.grill_left = load_sheet(ctx.assets, &GRILL_LEFT);
         self.sheets.grill_right = load_sheet(ctx.assets, &GRILL_RIGHT);
@@ -126,6 +127,7 @@ impl Game for PongGame {
         // entity, and gameplay events queue impulses into it.
         self.playfield.backdrop = Some(spawn_backdrop(ctx.world, &self.current_theme()));
 
+        self.load_grip_setting();
         self.music.start(ctx);
         log::info!("tong: init complete");
     }
@@ -138,6 +140,7 @@ impl Game for PongGame {
             GameState::TitleScreen { selection } => self.update_title_input(ctx, selection),
             GameState::DifficultySelect { selection } => self.update_difficulty_input(ctx, selection),
             GameState::ChaosSelect { selection } => self.update_chaos_input(ctx, selection),
+            GameState::Settings { selection } => self.update_settings(ctx, selection),
             GameState::Achievements => self.update_achievements_input(ctx),
             _ => self.update_gameplay(ctx),
         }

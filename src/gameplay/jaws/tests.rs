@@ -64,40 +64,7 @@ fn drawn(world: &World, entity: EntityId) -> (String, usize) {
 }
 
 #[test]
-fn test_pushing_at_the_ball_shuts_a_tong_and_pulling_away_opens_it() {
-    // Toward the court is +x for the left tong and -x for the right one, so both
-    // players push at the ball to bite.
-    assert_eq!(human_jaw(Side::Left, 1.0, Jaw::Open), Jaw::Closed);
-    assert_eq!(human_jaw(Side::Right, -1.0, Jaw::Open), Jaw::Closed);
-    assert_eq!(human_jaw(Side::Left, -1.0, Jaw::Closed), Jaw::Open);
-    assert_eq!(human_jaw(Side::Right, 1.0, Jaw::Closed), Jaw::Open);
-
-    // Inside the dead zone the jaw stays where it was put, whichever that is, so
-    // a stick that rests or is released mid-return changes nothing.
-    for held in [Jaw::Open, Jaw::Closed] {
-        assert_eq!(human_jaw(Side::Left, 0.0, held), held);
-        assert_eq!(human_jaw(Side::Left, JAW_AXIS_DEAD_ZONE, held), held);
-        assert_eq!(human_jaw(Side::Right, -JAW_AXIS_DEAD_ZONE, held), held);
-    }
-}
-
-#[test]
-fn test_the_facing_follows_the_axis_and_turns_only_at_rest() {
-    // Past the dead zone the stick's sign picks the face; inside it the face holds
-    // rather than flapping on a stick that rests near zero.
-    assert_eq!(facing_for_axis(1.0), Some(Facing::Up));
-    assert_eq!(facing_for_axis(-1.0), Some(Facing::Down));
-    assert_eq!(facing_for_axis(JAW_AXIS_DEAD_ZONE), None, "the band is a hold, not a pick");
-    assert_eq!(facing_for_axis(0.0), None);
-
-    // The CPU turns toward a ball beyond its own end and holds for one alongside —
-    // the steering may reverse every frame on that ball, the face does not.
-    assert_eq!(cpu_facing(CPU_FACE_TURN_DISTANCE + 1.0), Some(Facing::Up));
-    assert_eq!(cpu_facing(-CPU_FACE_TURN_DISTANCE - 1.0), Some(Facing::Down));
-    assert_eq!(cpu_facing(CPU_FACE_TURN_DISTANCE), None, "level with the tong's end holds");
-    assert_eq!(cpu_facing(Difficulty::Hard.ai_dead_zone() * 2.0), None, "a chase wobble holds");
-    assert_eq!(cpu_facing(0.0), None);
-
+fn a_face_change_waits_for_rest() {
     let mut world = World::new();
     let tong = tong(&mut world, Facing::Up, Jaw::Open);
     let mut control = TongControl::new(Facing::Up);
@@ -127,34 +94,6 @@ fn test_the_facing_follows_the_axis_and_turns_only_at_rest() {
     drive_tong(&mut world, tong, &mut control, Jaw::Closed, Some(Facing::Up));
     assert_eq!(state_of(&world, tong), tong_state(TONG_CLOSED, Facing::Up));
     assert_eq!(control.facing, Facing::Up);
-}
-
-#[test]
-fn test_the_cpu_shuts_its_jaw_by_its_lead_and_opens_only_when_the_return_allows_it() {
-    let medium = Difficulty::Medium.ai_chomp_lead();
-    let hard = Difficulty::Hard.ai_chomp_lead();
-    assert_eq!(Difficulty::Easy.ai_chomp_lead(), None, "Easy never works its jaw at all");
-
-    // The right tong's face is at 339, so a ball at 239 doing 250 px/s is 0.4 s
-    // away and one at 214 is 0.5 s away.
-    let approaching = |x: f32| (x, BALL_INITIAL_SPEED);
-    assert_eq!(cpu_jaw(Side::Right, approaching(239.0), medium, Jaw::Open), Jaw::Closed, "0.4 s out");
-    assert_eq!(cpu_jaw(Side::Right, approaching(214.0), medium, Jaw::Open), Jaw::Open, "0.5 s out");
-    assert_eq!(cpu_jaw(Side::Right, approaching(214.0), hard, Jaw::Open), Jaw::Closed, "and Hard's lead");
-
-    // Leaving: 1017 px of court to cross and come back at 250 px/s is four seconds,
-    // so the jaw opens; at Insane's top speeds it is a quarter of one, and the CPU
-    // holds its jaw shut rather than open into a ball it cannot shut on.
-    assert_eq!(cpu_jaw(Side::Right, (0.0, -BALL_INITIAL_SPEED), medium, Jaw::Closed), Jaw::Open);
-    assert_eq!(cpu_jaw(Side::Right, (0.0, -4000.0), medium, Jaw::Open), Jaw::Closed);
-
-    // A ball going nowhere — waiting at centre for the serve — or one the engine
-    // cannot place is not a reason to open, and not a reason to shut.
-    for held in [Jaw::Open, Jaw::Closed] {
-        assert_eq!(cpu_jaw(Side::Right, (0.0, 0.0), medium, held), held);
-        assert_eq!(cpu_jaw(Side::Right, (0.0, f32::NAN), medium, held), held);
-        assert_eq!(cpu_jaw(Side::Right, (f32::NAN, BALL_INITIAL_SPEED), medium, held), held);
-    }
 }
 
 #[test]
@@ -271,7 +210,7 @@ fn test_the_collider_wears_the_pose_of_the_frame_that_is_drawn() {
 /// ball must end court-side of the tong's face, and no faster than twice a serve.
 fn morph_under_a_resting_meatball(resting_x: f32, shapes: &[(JawPose, Facing)]) {
     let bound = 2.0 * BALL_INITIAL_SPEED;
-    let court_side = tong_face_x(Side::Right);
+    let court_side = PADDLE_X - PADDLE_W / 2.0;
 
     let mut world = World::new();
     let mut physics = PhysicsSystem::with_config(PhysicsConfig::top_down());
