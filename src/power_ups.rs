@@ -44,7 +44,11 @@ impl PongGame {
         // Random position in the middle area (avoid paddles and edges)
         let x = hash_f32(self.frame_count.wrapping_add(1)) * 400.0 - 200.0;
         let y = hash_f32(self.frame_count.wrapping_add(2)) * 400.0 - 200.0;
-        self.spawn_power_up(ctx.world, kind, Vec2::new(x, y));
+        let position = Vec2::new(x, y);
+        if position.length() < BALL_SIZE {
+            return;
+        }
+        self.spawn_power_up(ctx.world, kind, position);
 
         // Reset timer to random interval
         let t = hash_f32(self.frame_count.wrapping_add(3));
@@ -81,7 +85,16 @@ impl PongGame {
                 PowerUpKind::SpeedBoost => {
                     // The flame toasts the meatball it caught; the boost's expiry is
                     // what un-toasts it.
+                    let starting = !self.power_ups.speed_boost.active();
                     self.power_ups.speed_boost.start(SPEED_BOOST_DURATION);
+                    if starting {
+                        for ball in self.balls.all() {
+                            if let Some((velocity, angular)) = self.physics.get_body_velocity(ball) {
+                                let speed = self.boosted_speed(ball, velocity.length());
+                                self.physics.set_velocity(ball, velocity.normalize_or_zero() * speed, angular);
+                            }
+                        }
+                    }
                     set_clip_state(ctx.world, ball_id, MEATBALL_TOASTED);
                 }
                 PowerUpKind::MultiBall => {
@@ -108,12 +121,28 @@ impl PongGame {
         }
     }
 
+    /// The cap makes dividing by the multiplier lossy. Record the actual starting speed.
+    pub(crate) fn boosted_speed(&mut self, ball: EntityId, speed: f32) -> f32 {
+        let base = speed.min(MAX_SPEED);
+        if self.power_ups.speed_boost.active() && base > 0.0 {
+            self.balls.before_boost.insert(ball, base);
+            (base * SPEED_BOOST_MULTIPLIER).min(MAX_SPEED)
+        } else {
+            base
+        }
+    }
+
     pub(crate) fn update_speed_boost(&mut self, ctx: &mut GameContext) {
         // The one other half of the flame's cause: when the boost runs out, the
         // meatball stops being toasted. `tick` reports expiry exactly once, so nothing
         // else in the game returns a meatball to `idle`.
         if self.power_ups.speed_boost.tick(ctx.delta_time) {
             for ball in self.balls.all() {
+                if let Some(speed) = self.balls.before_boost.remove(&ball) {
+                    if let Some((velocity, angular)) = self.physics.get_body_velocity(ball) {
+                        self.physics.set_velocity(ball, velocity.normalize_or_zero() * speed, angular);
+                    }
+                }
                 set_clip_state(ctx.world, ball, MEATBALL_IDLE);
             }
         }

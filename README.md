@@ -1,8 +1,8 @@
-# Insiculous Pong
+# Tong
 
-**Tong** — the Deion re-skin of Pong, built on the [insiculous_2d](../../insiculous_2d)
-engine: tongs for paddles, a meatball with eyes for the ball, grills for goals, a
-countertop court, power-ups, achievements, and the engine's signature chaos modes.
+Race across the countertop for the patty. Carry it or shoot it onto **your own grill**.
+The left grill scores for player one and the right grill scores for player two or the CPU.
+Every point adds a dancing burger to your side. Reach seven with a lead to win.
 
 ## Running
 
@@ -23,21 +23,22 @@ persist to `saves/pong_achievements.json`.
 **Menus** — `W`/`S` or `↑`/`↓` to navigate, `Enter`/`Space` to confirm,
 `Escape` to go back.
 
-| Mode | Left tong | Right tong |
-|------|-----------|-------------|
-| Single player | `W`/`A`/`S`/`D` or the arrow keys | AI (Easy / Medium / Hard) |
-| Two player | `W`/`A`/`S`/`D` | arrow keys |
+| Player | Move | Aim | Jaws |
+|---|---|---|---|
+| P1 | WASD | Arrow keys | Space or left click |
+| P2 | IJKL | TFGH | Enter |
+| Either gamepad | Left stick | Right stick | A |
 
-**Up and down move a tong; left and right work its jaw.** Pushing a tong
-toward the court shuts its jaw and pulling it away opens it, and the press
-sticks until you push the other way — on a stick, a lean past the middle is
-enough. Both players push at the ball to bite: the left tong shuts on `D`,
-the right one on `←`.
+Movement and jaws can be rebound under **Settings → Controls**. The aim keys are fixed.
 
-**The face follows the motion.** Moving up turns a tong's gripping tips up and
-moving down turns them down, so a tong meets the ball whichever way it is
-travelling. A tong turns only with its jaw at rest, and it holds the face it
-has while a stick sits near the middle.
+Move to start. Your tong remembers its last aim. Close with the tips near a patty to
+grab it or steal it after a brief grace period. Carrying slows you down. Open tongs
+pass through a patty. Close early and swing to bat a loose patty.
+
+In **Settings**, choose **Hold** to grip while the button is down and throw on release,
+or **Toggle** to grab and throw with separate presses. The choice applies to both humans.
+Press Escape or Start to pause. The phone controller protocol provides one movement
+vector, so remote aim follows movement.
 
 `F1` during a match toggles the in-game collider debug overlay (magenta
 outlines drawn over the sprites) — the outline is the jaw the tong is drawing,
@@ -49,9 +50,9 @@ Pick one before each match:
 
 | Mode | Effect |
 |------|--------|
-| Normal | Classic Tong |
-| Insane | Ball speeds up on every paddle hit |
-| Ridiculous | Match starts with two balls |
+| Normal | One stationary patty at midfield |
+| Insane | Bats double speed up to the cap |
+| Ridiculous | Two patties at each kickoff |
 | Insiculous | Both at once |
 
 ## Editor Mode
@@ -91,34 +92,17 @@ The same build runs in the browser at [beinsiculous.com/playground/tong/](https:
 
 ## Pong as data
 
-Pong's gameplay rules and entities also exist entirely as data and Rhai scripts under
+The original Pong rules and entities also exist entirely as data and Rhai scripts under
 `insiculous_2d/crates/playground/assets/projects/pong/`. The project runs in the Web Playground at
 `/playground/?project=pong`, where scene layouts, entity components, and script logic can be edited
 and verified live in the browser without recompiling Rust.
 
-## Tong: the Deion re-skin
+## Art and pickups
 
-Pong is the first of the six **Phase G Deion re-skins**, and the neon Geometry-Wars build is
-gone — this is **Tong**. The paddles are living kitchen tongs with an eye on each gripping tip,
-the ball is a **meatball with eyes**, and the **goals are grills** behind the tongs, on a
-countertop court between two rails. The art came from Jesse's Sep 9 2026 brief, drawn in
-Aseprite, and lives in `deion_assets` (DEION_STYLE §9); the tong design is shared with
-Breakout's Food Pyramid re-skin.
+The tongs share their design with Food Pyramid. A flame boosts shot speed and toasts
+the patty. A knife splits it. In multiball play each tong can hold one patty and each
+goal removes only the scoring patty. The next kickoff comes when all patties score.
 
-- **You work the jaws.** A tong shuts when you push it at the court and opens when you pull it
-  away, and a contact changes nothing — physics bounces the meatball and the jaw goes on doing
-  what you told it. A ball off an open arm leaves at an angle; off a shut one it leaves flat.
-  Those are the engine's clip state machine's states: the art's clips, cut into the sheets,
-  driven by a table the game declares.
-- **The AI works its jaw too.** Medium and Hard shut theirs just before a ball that is arriving,
-  and open again only when its return leaves time for a whole bite; Easy never opens at all,
-  which is the flat, classic return to beat.
-- **A goal burns on the goal line**, not where the meatball died: the fire catches in front of
-  the grill the point was conceded at, while that grill flares and the tong behind it wears its
-  angry pose.
-- **The meatball burns.** A scored meatball catches fire on the goal line and burns on through
-  the next serve; the flame pickup toasts it for as long as the speed boost runs, and the knife
-  pickup splits it in two.
 - **1× art, pixel-snapped.** One art pixel is one window pixel, nearest-filtered, no faked
   scale and no bloom over the top. The spring-mass grid still ripples over the countertop.
 - **Art arrives only through the sync.** `assets/sprites/sync.list` pins the `deion_assets`
@@ -147,7 +131,7 @@ src/
 ├── gameplay/
 │   ├── mod.rs       # Match update loop orchestration, clip states, collider overlay
 │   ├── paddles.rs   # Player paddle control and CPU AI
-│   ├── balls.rs     # Ball speed maintenance, extra-ball spawn/teardown
+│   ├── balls.rs     # Court bounds and shots, extra-ball spawn/teardown
 │   ├── scoring.rs   # Goal detection, point awards, win condition
 │   └── flow.rs      # Serve/game-over input, match start/reset, visibility
 ├── menu.rs          # Title / difficulty / chaos / achievements navigation

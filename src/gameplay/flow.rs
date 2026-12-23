@@ -5,18 +5,17 @@ use engine_core::prelude::*;
 use crate::constants::*;
 use crate::spawning::backdrop_color;
 use crate::types::*;
-use super::balls::serve_direction;
 
 impl PongGame {
     /// State transitions during a match: serve from `Serving`, restart or
     /// bail to the title screen from `GameOver`. Menu (Escape/pad Start)
     /// during Serving/Playing is handled by the pause gate upstream.
     pub(crate) fn handle_gameplay_input(&mut self, ctx: &mut GameContext) {
-        let primary = ctx.players.just_activated_any(GameAction::Action1, ctx.input);
+        let primary = ctx.players.for_match(self.settings.mode == GameMode::SinglePlayer).just_activated_any(GameAction::Action1, ctx.input);
         let menu = ctx.players.just_activated_any(GameAction::Menu, ctx.input);
         match &self.state {
             GameState::Serving => {
-                if primary {
+                if self.ready(ctx) {
                     self.serve(ctx.world);
                 }
             }
@@ -31,32 +30,15 @@ impl PongGame {
         }
     }
 
-    /// Launch the primary ball toward the last scorer's opponent. In
-    /// Ridiculous mode a second ball heads the opposite way so each player
-    /// gets one incoming.
-    ///
-    /// Whoever launches — the lone player, or either one in two-player — the launch is
-    /// a clean slate: the detached effects a point left behind end here, which is how a
-    /// goal's fire stops burning.
     fn serve(&mut self, world: &mut World) {
-        self.clear_transient_visuals(world);
-
-        let Some(ball) = self.balls.primary else { return };
-        let dir_x = match self.score.last_scorer {
-            Side::Left => -1.0,
-            Side::Right => 1.0,
-        };
-        let dir = serve_direction(self.frame_count, 0, dir_x);
-        self.physics.set_velocity(ball, dir * BALL_INITIAL_SPEED, 0.0);
-
+        self.transient_visuals.retain(|entity| world.validate_entity(entity).is_ok());
         if self.settings.chaos.is_ridiculous() {
-            let name = self.next_extra_ball_name();
-            let extra = self.spawn_ball(world, &name);
-            let dir2 = serve_direction(self.frame_count, 0x9E37, -dir_x);
-            self.physics.set_velocity(extra, dir2 * BALL_INITIAL_SPEED, 0.0);
+            let extra = self.spawn_ball(world, &self.next_extra_ball_name());
             self.balls.extras.push(extra);
+            for (ball, height) in self.balls.all().into_iter().zip([-32.0, 32.0]) {
+                self.physics.reset_body(ball, Vec2::new(0.0, height));
+            }
         }
-
         self.state = GameState::Playing;
     }
 
@@ -74,15 +56,14 @@ impl PongGame {
     /// Begin a fresh match with the current settings: zero the score, drop all
     /// transient state, put every meatball back to idling, and wait for the serve.
     pub(crate) fn start_game(&mut self, world: &mut World) {
+        self.clear_dancers(world);
         self.score.reset();
         self.clear_transient_visuals(world);
         self.destroy_all_extra_balls(world);
         self.destroy_all_powerups(world);
         self.power_ups = PowerUpState::default();
+        self.balls.before_boost.clear();
         self.balls.speed_mult.clear();
-        // The difficulty is only known now, so this is where each tong's jaw is laid
-        // the way the match rests it — Easy's CPU shut, everything else open.
-        self.lay_tong_jaws(world);
         self.apply_backdrop_theme(world);
         // A restart reuses the meatball already in play: one that was still toasted when
         // the last match ended — its boost long stopped — would otherwise stay toasted
@@ -95,6 +76,7 @@ impl PongGame {
     }
 
     pub(crate) fn reset_to_title(&mut self, world: &mut World) {
+        self.clear_dancers(world);
         self.music.reset_movement();
         self.clear_transient_visuals(world);
         self.destroy_all_extra_balls(world);
@@ -125,24 +107,43 @@ impl PongGame {
         }
     }
 
+    fn clear_dancers(&mut self, world: &mut World) {
+        for dancer in self.playfield.dancers.drain(..) {
+            world.remove_entity(&dancer).ok();
+        }
+    }
+
     pub(crate) fn reset_positions(&mut self, world: &mut World) {
+        self.music.reset_movement();
+        self.tongs = Tongs::default();
         if let Some(ball) = self.balls.primary {
             self.physics.reset_body(ball, Vec2::ZERO);
+            if let Some(transform) = world.get_mut::<Transform2D>(ball) {
+                transform.position = Vec2::ZERO;
+            }
+            if let Some(collider) = world.get_mut::<Collider>(ball) {
+                collider.is_sensor = false;
+            }
         }
-        if let Some(lp) = self.playfield.left_paddle {
-            let body_y = world
-                .get::<Transform2D>(lp)
-                .map_or(0.0, |transform| transform.position.y);
-            self.playfield.left_paddle_target_y = body_y;
-            self.playfield.left_paddle_body_y = body_y;
+        for side in [Side::Left, Side::Right] {
+            let Some(tong) = self.playfield.paddle(side) else {
+                continue;
+            };
+            let control = self.tongs.get_mut(side);
+            control.blocked = true;
+            let start = -control.aim * PADDLE_X;
+            control.target = start;
+            control.observed = start;
+            if let Some(transform) = world.get_mut::<Transform2D>(tong) {
+                transform.position = start;
+                transform.rotation = -std::f32::consts::FRAC_PI_2;
+            }
+            self.physics
+                .set_kinematic_target(tong, start, -std::f32::consts::FRAC_PI_2);
         }
-        if let Some(rp) = self.playfield.right_paddle {
-            let body_y = world
-                .get::<Transform2D>(rp)
-                .map_or(0.0, |transform| transform.position.y);
-            self.playfield.right_paddle_target_y = body_y;
-            self.playfield.right_paddle_body_y = body_y;
-        }
+        self.lay_tong_jaws(world);
+        // Register new bodies before the first kinematic target. Targets are not deferred.
+        self.physics.update(world, 0.0);
     }
 
     /// Gameplay sprites only render during a match — menus get the bare court. The
@@ -209,7 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn test_a_goal_fire_burns_through_serving_and_ends_at_the_serve() {
+    fn test_a_goal_fire_outlasts_an_immediate_kickoff() {
         let (mut game, mut world, fire) = scored_goal();
 
         // A goal calls `respawn_for_serve` in the same frame it scores; the fire is not
@@ -218,9 +219,11 @@ mod tests {
         assert!(world.entities().contains(&fire), "the fire burns on through Serving");
         assert_eq!(game.state, GameState::Serving);
 
-        // The launch is where it ends.
         game.serve(&mut world);
-        assert!(!world.entities().contains(&fire), "the serve clears what the point left");
+        assert!(world.entities().contains(&fire));
+        LifetimeSystem.update(&mut world, GOAL_FIRE_LIFETIME + 0.1);
+        assert!(!world.entities().contains(&fire));
+        game.serve(&mut world);
         assert!(game.transient_visuals.is_empty());
     }
 

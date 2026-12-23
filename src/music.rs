@@ -53,22 +53,22 @@ impl Default for Music {
 
 #[derive(Debug, Clone, Copy, Default)]
 struct MovementCue {
-    direction: i8,
+    direction: Vec2,
     cooldown: f32,
 }
 
 impl MovementCue {
-    fn observe(&mut self, displacement: f32, seconds: f32, requested_speed: f32) -> bool {
+    fn observe(&mut self, displacement: Vec2, seconds: f32, requested_speed: Vec2) -> bool {
         self.cooldown = (self.cooldown - seconds).max(0.0);
-        let direction = if requested_speed.abs() > MOVEMENT_SOUND_MIN_SPEED {
-            if requested_speed > 0.0 { 1 } else { -1 }
-        } else { 0 };
-        // Physics may run no step on a high-refresh frame. Keep held motion's
-        // history, and wait for actual travel before consuming a new direction.
-        if direction != 0 && displacement * direction as f32 <= 0.0 {
+        let direction = if requested_speed.length() > MOVEMENT_SOUND_MIN_SPEED {
+            requested_speed.normalize()
+        } else {
+            Vec2::ZERO
+        };
+        if direction != Vec2::ZERO && displacement.dot(direction) <= 0.0 {
             return false;
         }
-        let changed = direction != 0 && direction != self.direction;
+        let changed = direction != Vec2::ZERO && direction.dot(self.direction) <= 0.0;
         // A suppressed reversal is consumed now, never replayed later on a steady hold.
         self.direction = direction;
         if changed && self.cooldown == 0.0 {
@@ -84,7 +84,14 @@ impl Music {
     }
 
     /// Require actual travel; use the clamped target speed across physics-free frames.
-    pub(crate) fn movement(&mut self, ctx: &mut GameContext, index: usize, tong: EntityId, displacement: f32, requested_speed: f32) {
+    pub(crate) fn movement(
+        &mut self,
+        ctx: &mut GameContext,
+        index: usize,
+        tong: EntityId,
+        displacement: Vec2,
+        requested_speed: Vec2,
+    ) {
         if self.movement[index].observe(displacement, ctx.delta_time, requested_speed) {
             self.counts.moves += 1;
             self.record(MOVE_BINDING);
@@ -167,17 +174,26 @@ impl Music {
 
 #[cfg(test)]
 mod movement_tests {
-    use super::MovementCue;
+    use super::{MovementCue, Vec2};
 
     #[test]
     fn slow_movement_feedback_is_consistent_across_update_rates() {
         for rate in [30.0, 60.0, 120.0, 240.0] {
             let seconds = 1.0 / rate;
             let mut moving = MovementCue::default();
-            assert!(moving.observe(20.0 * seconds, seconds, 20.0), "20 px/s at {rate} Hz");
-            assert!(!moving.observe(20.0 * seconds, seconds, 20.0), "steady movement stays quiet");
+            assert!(
+                moving.observe(Vec2::X * 20.0 * seconds, seconds, Vec2::X * 20.0),
+                "20 px/s at {rate} Hz"
+            );
+            assert!(
+                !moving.observe(Vec2::X * 20.0 * seconds, seconds, Vec2::X * 20.0),
+                "steady movement stays quiet"
+            );
             let mut drifting = MovementCue::default();
-            assert!(!drifting.observe(10.0 * seconds, seconds, 10.0), "10 px/s at {rate} Hz");
+            assert!(
+                !drifting.observe(Vec2::X * 10.0 * seconds, seconds, Vec2::X * 10.0),
+                "10 px/s at {rate} Hz"
+            );
         }
     }
 }

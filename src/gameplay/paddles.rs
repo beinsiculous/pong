@@ -1,115 +1,180 @@
-//! Paddle movement: player control via the engine's per-player input
-//! bindings (keyboard, dpad, or analog stick), ball-tracking AI for the CPU.
-
-use engine_core::prelude::*;
+//! Independent movement and aim, shared by both humans and the CPU.
+use super::{entity_position, jaws};
 use crate::constants::*;
+use crate::controls::AIM_KEYS;
+use crate::jaw::JAW_AXIS_DEAD_ZONE;
 use crate::types::*;
-use super::entity_y;
+use engine_core::prelude::*;
 
-/// Paddle speed from a merged movement axis in `-1.0..=1.0` (+1 = up).
-/// Analog input scales the speed; overdriven input is clamped.
-fn paddle_dy(axis: f32) -> f32 {
-    axis.clamp(-1.0, 1.0) * PADDLE_SPEED
+#[derive(Default, Clone, Copy)]
+struct Command {
+    movement: Vec2,
+    aim: Vec2,
+    pressed: bool,
+    down: bool,
+}
+
+fn human(ctx: &GameContext, player: PlayerId) -> Command {
+    let key = |code| if ctx.input.is_key_pressed(code) { 1.0 } else { 0.0 };
+    let [left, right, down, up] = AIM_KEYS[player.index()].map(key);
+    let pad = ctx
+        .players
+        .pad_of(player)
+        .and_then(|id| ctx.input.gamepads().get_gamepad(id));
+    let axis = |axis| pad.map_or(0.0, |pad| pad.axis_value(axis));
+    let stick = Vec2::new(axis(GamepadAxis::RightStickX), axis(GamepadAxis::RightStickY));
+    let mut aim = Vec2::new(right - left, up - down);
+    if stick.length() > JAW_AXIS_DEAD_ZONE {
+        aim = stick;
+    }
+    let movement = Vec2::new(
+        ctx.players.move_x(player, ctx.input),
+        ctx.players.move_y(player, ctx.input),
+    );
+    if aim == Vec2::ZERO && ctx.input.remote_players().player(player).is_some() {
+        aim = movement;
+    }
+    Command {
+        movement: movement.clamp_length_max(1.0),
+        aim: aim.normalize_or_zero(),
+        pressed: ctx.players.just_activated(player, GameAction::Action1, ctx.input),
+        down: ctx.players.is_active(player, GameAction::Action1, ctx.input),
+    }
 }
 
 impl PongGame {
-    pub(crate) fn update_paddles(&mut self, ctx: &GameContext) -> [f32; 2] {
-        let (Some(left), Some(right)) = (self.playfield.left_paddle, self.playfield.right_paddle)
-        else { return [0.0; 2] };
-        [self.update_left_paddle(ctx, left), self.update_right_paddle(ctx, right)]
-    }
-
-    fn update_left_paddle(&mut self, ctx: &GameContext, paddle: EntityId) -> f32 {
-        self.move_paddle(ctx, paddle, Side::Left, -PADDLE_X, paddle_dy(self.tong_stick(ctx, Side::Left).y))
-    }
-
-    fn update_right_paddle(&mut self, ctx: &GameContext, paddle: EntityId) -> f32 {
-        let dy = if self.is_cpu_tong(Side::Right) {
-            self.ai_dy(ctx, paddle)
-        } else {
-            paddle_dy(self.tong_stick(ctx, Side::Right).y)
-        };
-        self.move_paddle(ctx, paddle, Side::Right, PADDLE_X, dy)
-    }
-
-    /// Whether the CPU plays this tong: in single player the right tong is the AI's,
-    /// and in two player both tongs have a player behind them.
     pub(crate) fn is_cpu_tong(&self, side: Side) -> bool {
         self.settings.mode == GameMode::SinglePlayer && side == Side::Right
     }
 
-    /// The stick a tong reads, both axes at once (+x right, +y up).
-    ///
-    /// In single player the lone human gets both players' devices (WASD, arrows, and
-    /// either pad); in two player each tong is its own player's. The tong steers by
-    /// `y` and works its jaw with `x`, so both come from here and one human cannot
-    /// have the two read different devices.
-    pub(crate) fn tong_stick(&self, ctx: &GameContext, side: Side) -> Vec2 {
-        let axis = |player: PlayerId| {
-            Vec2::new(
-                ctx.players.move_x(player, ctx.input),
-                ctx.players.move_y(player, ctx.input),
-            )
+    pub(super) fn ready(&self, ctx: &GameContext) -> bool {
+        [PlayerId::P1, PlayerId::P2].into_iter().any(|player| {
+            if player == PlayerId::P2 && self.settings.mode == GameMode::SinglePlayer {
+                return false;
+            }
+            let input = human(ctx, player);
+            input.pressed || input.movement.length() > 0.15
+        })
+    }
+
+    fn cpu(&self, world: &World, position: Vec2) -> Command {
+        let carrying = self.tongs.right.held.is_some();
+        let target = if carrying {
+            Vec2::new(GOAL_SENSOR_X, 0.0)
+        } else {
+            let Some(target) = self
+                .balls
+                .all()
+                .into_iter()
+                .filter_map(|ball| entity_position(world, ball))
+                .min_by(|first, second| {
+                    first
+                        .distance_squared(position)
+                        .total_cmp(&second.distance_squared(position))
+                })
+            else {
+                return Command::default();
+            };
+            target
         };
-        match self.settings.mode {
-            GameMode::SinglePlayer => axis(PlayerId::P1) + axis(PlayerId::P2),
-            GameMode::TwoPlayer => axis(match side {
-                Side::Left => PlayerId::P1,
-                Side::Right => PlayerId::P2,
-            }),
+        let offset = target - position;
+        let aim = offset.normalize_or_zero();
+        let distance = offset.length();
+        let approach = if carrying {
+            distance > CPU_SHOT_DISTANCE
+        } else {
+            (GRIP_REACH - GRIP_RADIUS..GRIP_REACH + GRIP_RADIUS).contains(&distance)
+                && self.tongs.left.protection <= 0.0
+        };
+        let movement = if !carrying && distance < GRIP_REACH {
+            if aim == Vec2::ZERO {
+                Vec2::X
+            } else {
+                -aim
+            }
+        } else {
+            aim
+        };
+        Command {
+            movement: movement * self.settings.difficulty.ai_speed() / PADDLE_SPEED,
+            aim,
+            down: approach,
+            pressed: approach,
         }
     }
 
-    /// CPU control: chase the primary ball's Y at the difficulty's speed,
-    /// with a dead zone so easier CPUs wobble less precisely.
-    pub(crate) fn ai_dy(&self, ctx: &GameContext, paddle: EntityId) -> f32 {
-        let Some(ball) = self.balls.primary else { return 0.0 };
-        let diff = entity_y(ctx.world, ball) - entity_y(ctx.world, paddle);
-        if diff.abs() > self.settings.difficulty.ai_dead_zone() {
-            diff.signum() * self.settings.difficulty.ai_speed()
-        } else {
-            0.0
-        }
-    }
+    pub(super) fn update_paddles(&mut self, ctx: &mut GameContext) -> [Vec2; 2] {
+        let mut velocities = [Vec2::ZERO; 2];
+        let mut grabs = [false; 2];
+        let jaws_toggle = crate::menu::jaws_toggle(ctx.settings);
+        for (index, side) in [Side::Left, Side::Right].into_iter().enumerate() {
+            let tong = self.playfield.paddle(side).unwrap();
+            let body = entity_position(ctx.world, tong).unwrap_or_default();
+            let cpu = self.is_cpu_tong(side);
+            let input = if cpu {
+                self.cpu(ctx.world, body)
+            } else {
+                human(ctx, [PlayerId::P1, PlayerId::P2][index])
+            };
+            let control = self.tongs.get_mut(side);
+            if input.aim != Vec2::ZERO {
+                control.aim = input.aim;
+            }
+            let start = if control.observed == body {
+                control.target
+            } else {
+                body
+            };
+            let speed = if control.held.is_some() {
+                PADDLE_SPEED * CARRY_SPEED
+            } else {
+                PADDLE_SPEED
+            };
+            let limit = Vec2::new(COURT_HALF_W - PADDLE_H / 2.0, PADDLE_MAX_Y);
+            control.target = (start + input.movement * speed * ctx.delta_time).clamp(-limit, limit);
+            control.observed = body;
+            if ctx.delta_time > 0.0 {
+                velocities[index] = (control.target - start) / ctx.delta_time;
+            }
+            let axis = control.facing.oriented(Vec2::Y);
+            let rotation = axis.perp_dot(control.aim).atan2(axis.dot(control.aim));
+            self.physics.set_kinematic_target(tong, control.target, rotation);
 
-    fn move_paddle(&mut self, ctx: &GameContext, paddle: EntityId, side: Side, x: f32, dy: f32) -> f32 {
-        let body_y = entity_y(ctx.world, paddle);
-        let target_y = if body_y == self.playfield.paddle_body_y(side) {
-            self.playfield.paddle_target_y(side)
-        } else {
-            body_y
-        };
-        let new_y = (target_y + dy * ctx.delta_time).clamp(-PADDLE_MAX_Y, PADDLE_MAX_Y);
-        self.playfield.set_paddle_target_y(side, new_y);
-        self.playfield.set_paddle_body_y(side, body_y);
-        self.physics.set_kinematic_target(paddle, Vec2::new(x, new_y), 0.0);
-        if ctx.delta_time > 0.0 { (new_y - target_y) / ctx.delta_time } else { 0.0 }
+            control.protection = (control.protection - ctx.delta_time).max(0.0);
+            if !input.down || input.pressed {
+                control.blocked = false;
+            }
+            let previous = control.closed;
+            control.closed = if !cpu && jaws_toggle {
+                previous ^ input.pressed
+            } else {
+                input.down && !control.blocked
+            };
+            grabs[index] = control.closed && !previous;
+            let jaw = if control.closed { Jaw::Closed } else { Jaw::Open };
+            jaws::drive_tong(ctx.world, tong, control, jaw, None);
+            jaws::apply_tong_collider(ctx.world, tong);
+            let shut = ctx
+                .world
+                .get::<ClipStateMachine>(tong)
+                .and_then(|machine| Facing::split(machine.state()))
+                .is_some_and(|(clip, _)| clip == TONG_CLOSED);
+            if let Some(collider) = ctx.world.get_mut::<Collider>(tong) {
+                if shut {
+                    collider.shape = crate::jaw::tong_collider();
+                }
+                collider.is_sensor = !control.closed || !shut;
+            }
+        }
+        self.update_grips(ctx, grabs);
+        velocities
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn paddle_dy_scales_linearly_with_axis() {
-        assert_eq!(paddle_dy(1.0), PADDLE_SPEED);
-        assert_eq!(paddle_dy(-1.0), -PADDLE_SPEED);
-        assert_eq!(paddle_dy(0.5), PADDLE_SPEED * 0.5);
-    }
-
-    #[test]
-    fn paddle_dy_clamps_overdriven_axis() {
-        // Merged key + stick input can sum past 1.0 before clamping
-        assert_eq!(paddle_dy(1.8), PADDLE_SPEED);
-        assert_eq!(paddle_dy(-1.8), -PADDLE_SPEED);
-    }
-
-    #[test]
-    fn paddle_dy_zero_axis_holds_still() {
-        assert_eq!(paddle_dy(0.0), 0.0);
-    }
-
+    use crate::gameplay::entity_y;
     #[test]
     fn remote_player_p2_steers_right_tong_and_stops_on_clear() {
         use engine_core::test_support::{GameHarness, InputEvent};

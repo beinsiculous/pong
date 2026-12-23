@@ -8,6 +8,7 @@
 
 mod balls;
 mod flow;
+mod grip;
 mod jaws;
 mod paddles;
 mod scoring;
@@ -20,6 +21,7 @@ pub(crate) fn entity_position(world: &World, entity: EntityId) -> Option<Vec2> {
     world.get::<Transform2D>(entity).map(|t| t.position)
 }
 
+#[cfg(test)]
 pub(crate) fn entity_y(world: &World, entity: EntityId) -> f32 {
     world.get::<Transform2D>(entity).map(|t| t.position.y).unwrap_or(0.0)
 }
@@ -41,15 +43,18 @@ impl PongGame {
 
         // F1 toggles the collider debug overlay. Magenta outlines render on
         // top of sprites so any sprite-vs-collider mismatch is obvious.
-        if ctx.input.is_key_just_pressed(KeyCode::F1) {
+        if ctx.input.is_key_just_pressed(KeyCode::F1) && !self.pause.settings_open() {
             self.debug_colliders = !self.debug_colliders;
         }
 
         // Pause gate: while paused the whole match is frozen — no physics
         // step, no input, no timers; the overlay is drawn in the UI pass.
         if matches!(self.state, GameState::Serving | GameState::Playing) {
-            let action = self.pause.update(ctx.players, ctx.input, ctx.window_size);
+            let action = self.pause.update_with_settings(ctx);
             ctx.time_scale = self.pause.time_scale();
+            if self.pause.take_locale_changed() {
+                crate::achievements::register_all(ctx.achievements, ctx.strings);
+            }
             match action {
                 PauseAction::Restart => { self.start_match(ctx); return; }
                 PauseAction::QuitToTitle => { self.reset_to_title(ctx.world); return; }
@@ -62,7 +67,7 @@ impl PongGame {
                 }
                 PauseAction::Idle => {}
             }
-            self.music.follow_pause(ctx, self.pause.is_active());
+            self.music.follow_pause(ctx, self.pause.is_active() && !self.pause.settings_open());
             if self.pause.is_active() {
                 // The frozen scene stays visible under the pause overlay: the engine
                 // holds the backdrop grid still with the rest of the world (it steps on
@@ -78,23 +83,22 @@ impl PongGame {
             self.music.pulse(ctx, grills);
         }
 
-        let tongs = [self.playfield.left_paddle, self.playfield.right_paddle];
-        let before = tongs.map(|tong| tong.map(|entity| entity_y(ctx.world, entity)));
+        self.handle_gameplay_input(ctx);
+        if self.state != GameState::Playing {
+            self.emit_collider_overlay(ctx);
+            return;
+        }
+        let tongs = [
+            self.playfield.left_paddle.unwrap(),
+            self.playfield.right_paddle.unwrap(),
+        ];
+        let before = tongs.map(|tong| entity_position(ctx.world, tong).unwrap_or_default());
         let requested_speeds = self.update_paddles(ctx);
-        // The jaws are worked before the step, so the pose a frame draws is the
-        // pose its physics runs against.
-        self.update_tongs(ctx);
         self.physics.update(ctx.world, ctx.delta_time);
-
-        if matches!(self.state, GameState::Serving | GameState::Playing) {
-            for (index, tong) in tongs.into_iter().enumerate() {
-                if let (Some(tong), Some(previous)) = (tong, before[index]) {
-                    let displacement = entity_y(ctx.world, tong) - previous;
-                    self.music.movement(ctx, index, tong, displacement, requested_speeds[index]);
-                }
-            }
-        } else {
-            self.music.reset_movement();
+        for (index, tong) in tongs.into_iter().enumerate() {
+            let displacement = entity_position(ctx.world, tong).unwrap_or_default() - before[index];
+            self.music
+                .movement(ctx, index, tong, displacement, requested_speeds[index]);
         }
 
         // Drain this frame's collision events once (take = the buffer is
@@ -102,8 +106,7 @@ impl PongGame {
         // no borrow of `self.physics` is held while reacting.
         let collisions: Vec<CollisionData> = self.physics.take_collision_events();
 
-        self.handle_gameplay_input(ctx);
-        self.maintain_all_ball_velocities();
+        self.bound_patties(ctx.world);
         self.check_goals(ctx, &collisions);
         self.check_powerup_collisions(ctx, &collisions);
         self.update_powerup_spawns(ctx);
@@ -123,3 +126,6 @@ impl PongGame {
         }
     }
 }
+
+#[cfg(test)]
+mod scramble_tests;

@@ -6,7 +6,9 @@ fn main() {
     let root = engine_core::game_root!();
     let config = game_config(&root.join("assets").to_string_lossy())
         .with_achievement_save_path(root.join("saves/pong_achievements.json").to_string_lossy())
-        .with_input_settings_path(root.join("saves/input_settings.json").to_string_lossy());
+        .with_input_settings_path(root.join("saves/input_settings.json").to_string_lossy())
+        .with_default_studio_settings()
+        .with_default_game_settings("tong");
 
     // With `--features editor` the game runs inside the scene editor
     // (hierarchy, inspector, gizmos, play/pause/stop, collider overlay);

@@ -9,6 +9,7 @@
 
 mod achievements;
 mod constants;
+mod controls;
 #[cfg(test)]
 mod title_screen_tests;
 mod effects;
@@ -18,6 +19,8 @@ mod menu;
 mod music;
 #[cfg(test)]
 mod music_tests;
+#[cfg(test)]
+mod settings_tests;
 mod power_ups;
 mod spawning;
 mod types;
@@ -87,6 +90,7 @@ impl Game for PongGame {
         // block; the PNG and its sidecar are the synced copies under `assets/sprites/`.
         self.sheets.tong_left = load_sheet(ctx.assets, &TONG_LEFT);
         self.sheets.tong_right = load_sheet(ctx.assets, &TONG_RIGHT);
+        self.sheets.burger = load_sheet(ctx.assets, &BURGER);
         self.sheets.meatball = load_sheet(ctx.assets, &MEATBALL);
         self.sheets.grill_left = load_sheet(ctx.assets, &GRILL_LEFT);
         self.sheets.grill_right = load_sheet(ctx.assets, &GRILL_RIGHT);
@@ -126,6 +130,7 @@ impl Game for PongGame {
         // entity, and gameplay events queue impulses into it.
         self.playfield.backdrop = Some(spawn_backdrop(ctx.world, &self.current_theme()));
 
+        controls::clear_aim_keys(ctx.players);
         self.music.start(ctx);
         log::info!("tong: init complete");
     }
@@ -142,6 +147,8 @@ impl Game for PongGame {
             _ => self.update_gameplay(ctx),
         }
 
+        // After the menus, whose controls reset brings the engine's own defaults back.
+        controls::clear_aim_keys(ctx.players);
         self.update_entity_visibility(ctx);
         self.draw_ui(ctx);
     }

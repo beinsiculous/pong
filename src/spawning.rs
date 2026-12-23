@@ -94,7 +94,7 @@ pub(crate) fn goal_fire_machine() -> ClipStateMachine {
 /// Spawn a detached one-shot effect at `position`: the puff where a pickup was
 /// collected, or the fire a scored meatball leaves. Sprite-only, and it ends itself —
 /// a clip's `Despawn`, or `Lifetime` for a looping clip. The caller keeps the handle:
-/// `PongGame::transient_visuals` is what lets a serve or a reset end it early. The
+/// `PongGame::transient_visuals` is what lets a match reset end it early. The
 /// sheet's anchor applies, as it does to the entity the effect stands in for; a caller
 /// whose entity applied none (a pickup) clears the offset after spawning.
 pub(crate) fn spawn_effect(
@@ -142,7 +142,7 @@ pub(crate) fn spawn_paddle(
         .with(sprite)
         .with(animation)
         .with(tong_machine(facing, Jaw::Open))
-        .with(RigidBody::new_kinematic().with_rotation_locked(true))
+        .with(RigidBody::new_kinematic())
         .with(Collider::new(jaw_collider(Jaw::Open, facing))
             .with_friction(0.0)
             .with_restitution(1.0))
@@ -233,7 +233,7 @@ pub(crate) fn spawn_goal_sensor(world: &mut World, name: &str, x: f32) -> Entity
         .with(Name::new(name))
         .with(Transform2D::new(Vec2::new(x, 0.0)))
         .with(RigidBody::new_static())
-        .with(Collider::box_collider(GOAL_SENSOR_W, WIN_H).as_sensor())
+        .with(Collider::box_collider(GOAL_SENSOR_W, GRATE_HEIGHT).as_sensor())
         .id()
 }
 
@@ -275,6 +275,28 @@ pub(crate) fn spawn_backdrop(world: &mut World, theme: &ChaosTheme) -> EntityId 
 
 
 impl PongGame {
+    pub(crate) fn add_dancer(&mut self, world: &mut World, side: Side) {
+        let (sign, points, clip) = match side {
+            Side::Left => (-1.0, self.score.left, "dance"),
+            Side::Right => (1.0, self.score.right, "dance_right"),
+        };
+        let position = Vec2::new(sign * (410.0 - points as f32 * 40.0), -282.0);
+        let machine = ClipStateMachine::new(clip, vec![(clip.into(), ClipState::staying(clip))]);
+        let dancer = spawn_effect(
+            world,
+            &format!("{side:?} Burger {points}"),
+            &BURGER,
+            &self.sheets.burger,
+            position,
+            machine,
+            None,
+        );
+        if let Some(sprite) = world.get_mut::<Sprite>(dancer) {
+            sprite.depth = 2.0;
+        }
+        self.playfield.dancers.push(dancer);
+    }
+
     /// Spawn a ball: the meatball sheet, its body's circle collider, and the idle /
     /// toasted states. The collider is a true circle so reflection off a tong's capsule
     /// caps matches what the player sees.

@@ -59,9 +59,6 @@ pub(crate) fn tong_state(clip: &str, facing: Facing) -> String {
     format!("{clip}_{}", facing.suffix())
 }
 
-/// What the player's stick or the CPU's policy asks a tong's jaw for. The player's
-/// answer is held until the stick asks the other way (D8), so this is the jaw's
-/// intent rather than a per-frame pulse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Jaw {
     Open,
@@ -84,11 +81,28 @@ impl Jaw {
 pub(crate) struct TongControl {
     pub(crate) jaw: Jaw,
     pub(crate) facing: Facing,
+    pub(crate) aim: Vec2,
+    pub(crate) target: Vec2,
+    pub(crate) observed: Vec2,
+    pub(crate) held: Option<EntityId>,
+    pub(crate) protection: f32,
+    pub(crate) closed: bool,
+    pub(crate) blocked: bool,
 }
 
 impl TongControl {
     pub(crate) fn new(facing: Facing) -> Self {
-        Self { jaw: Jaw::Open, facing }
+        Self {
+            jaw: Jaw::Open,
+            facing,
+            aim: if facing == Facing::Up { Vec2::X } else { -Vec2::X },
+            target: Vec2::ZERO,
+            observed: Vec2::ZERO,
+            held: None,
+            protection: 0.0,
+            closed: false,
+            blocked: false,
+        }
     }
 }
 
@@ -161,35 +175,6 @@ impl Difficulty {
         }
     }
 
-    pub(crate) fn ai_dead_zone(self) -> f32 {
-        match self {
-            Difficulty::Easy => 15.0,
-            Difficulty::Medium => 2.0,
-            Difficulty::Hard => 0.5,
-        }
-    }
-
-    /// How much ball flight the CPU tong wants between the ball closing on its face
-    /// and the chomp being due: under this many seconds it shuts its jaw, and what it
-    /// reopens for is measured from it. Both leads are past the jaw's own 300 ms
-    /// `closing` clip, so a chomp the CPU commits to is shut before the ball lands.
-    ///
-    /// `None` for Easy, which plays flat (D13): its jaw rests closed and its intent is
-    /// never anything else, so it has no lead to measure against.
-    pub(crate) fn ai_chomp_lead(self) -> Option<f32> {
-        match self {
-            Difficulty::Easy => None,
-            Difficulty::Medium => Some(0.45),
-            Difficulty::Hard => Some(0.6),
-        }
-    }
-
-    /// Whether this difficulty's CPU tong ever opens its jaw. Easy's does not: it
-    /// holds the flat, classic return, and a match start lays it shut (D13).
-    pub(crate) fn opens_its_jaw(self) -> bool {
-        self.ai_chomp_lead().is_some()
-    }
-
     /// Locale key for this difficulty's display name.
     pub(crate) fn label_key(self) -> &'static str {
         match self {
@@ -248,12 +233,7 @@ pub(crate) struct Playfield {
     pub(crate) backdrop: Option<EntityId>,
     pub(crate) left_paddle: Option<EntityId>,
     pub(crate) right_paddle: Option<EntityId>,
-    /// Commanded paddle positions, including travel a fixed physics step has not consumed yet.
-    pub(crate) left_paddle_target_y: f32,
-    pub(crate) right_paddle_target_y: f32,
-    /// Body positions observed at those commands; a mismatch adopts an external body move.
-    pub(crate) left_paddle_body_y: f32,
-    pub(crate) right_paddle_body_y: f32,
+    pub(crate) dancers: Vec<EntityId>,
     pub(crate) left_grill: Option<EntityId>,
     pub(crate) right_grill: Option<EntityId>,
     pub(crate) left_goal: Option<EntityId>,
@@ -266,34 +246,6 @@ impl Playfield {
         match side {
             Side::Left => self.left_paddle,
             Side::Right => self.right_paddle,
-        }
-    }
-
-    pub(crate) fn paddle_target_y(&self, side: Side) -> f32 {
-        match side {
-            Side::Left => self.left_paddle_target_y,
-            Side::Right => self.right_paddle_target_y,
-        }
-    }
-
-    pub(crate) fn set_paddle_target_y(&mut self, side: Side, target_y: f32) {
-        match side {
-            Side::Left => self.left_paddle_target_y = target_y,
-            Side::Right => self.right_paddle_target_y = target_y,
-        }
-    }
-
-    pub(crate) fn paddle_body_y(&self, side: Side) -> f32 {
-        match side {
-            Side::Left => self.left_paddle_body_y,
-            Side::Right => self.right_paddle_body_y,
-        }
-    }
-
-    pub(crate) fn set_paddle_body_y(&mut self, side: Side, body_y: f32) {
-        match side {
-            Side::Left => self.left_paddle_body_y = body_y,
-            Side::Right => self.right_paddle_body_y = body_y,
         }
     }
 
@@ -316,6 +268,8 @@ pub(crate) struct Balls {
     /// Per-ball speed multiplier (used by Insane mode — doubles on each
     /// paddle hit). Absent entries default to 1.0.
     pub(crate) speed_mult: HashMap<EntityId, f32>,
+    /// Only velocities to which a flame actually added speed can lose it at expiry.
+    pub(crate) before_boost: HashMap<EntityId, f32>,
 }
 
 impl Balls {
@@ -327,6 +281,7 @@ impl Balls {
     /// Forget a ball that is being destroyed. If it was the primary, an
     /// extra is promoted so the match keeps a primary while any ball lives.
     pub(crate) fn remove(&mut self, ball: EntityId) {
+        self.before_boost.remove(&ball);
         self.speed_mult.remove(&ball);
         if self.primary == Some(ball) {
             self.primary = self.extras.pop();
@@ -340,11 +295,11 @@ impl Balls {
     }
 }
 
-/// Match score plus who scored/touched last (serve direction, ball tint).
+/// Alternate exact midfield ties independently of who scored.
 pub(crate) struct Scoreboard {
     pub(crate) left: u32,
     pub(crate) right: u32,
-    pub(crate) last_scorer: Side,
+    pub(crate) tie_priority: Side,
     pub(crate) last_touch: Option<Side>,
 }
 
@@ -354,20 +309,24 @@ impl Scoreboard {
             Side::Left => self.left += 1,
             Side::Right => self.right += 1,
         }
-        self.last_scorer = side;
     }
 
     pub(crate) fn reset(&mut self) {
         self.left = 0;
         self.right = 0;
-        self.last_scorer = Side::Right;
+        self.tie_priority = Side::Left;
         self.last_touch = None;
     }
 }
 
 impl Default for Scoreboard {
     fn default() -> Self {
-        Self { left: 0, right: 0, last_scorer: Side::Right, last_touch: None }
+        Self {
+            left: 0,
+            right: 0,
+            tie_priority: Side::Left,
+            last_touch: None,
+        }
     }
 }
 
@@ -418,6 +377,7 @@ pub(crate) struct Sheets {
     pub(crate) tong_left: SpriteSheet,
     pub(crate) tong_right: SpriteSheet,
     pub(crate) meatball: SpriteSheet,
+    pub(crate) burger: SpriteSheet,
     pub(crate) grill_left: SpriteSheet,
     pub(crate) grill_right: SpriteSheet,
     pub(crate) pickup_flame: SpriteSheet,
@@ -433,6 +393,7 @@ impl Default for Sheets {
             tong_left: SpriteSheet::placeholder(),
             tong_right: SpriteSheet::placeholder(),
             meatball: SpriteSheet::placeholder(),
+            burger: SpriteSheet::placeholder(),
             grill_left: SpriteSheet::placeholder(),
             grill_right: SpriteSheet::placeholder(),
             pickup_flame: SpriteSheet::placeholder(),
@@ -457,16 +418,17 @@ pub struct PongGame {
 
     /// Every detached effect entity — a collected pickup's puff, a scored ball's fire.
     /// They are sprite-only and end themselves (a clip's `Despawn`, or `Lifetime`), so
-    /// an id in here may already be gone from the world. Cleared by the serve and by
-    /// every reset, but **not** by `respawn_for_serve`: a goal's fire is meant to burn
-    /// through `Serving` until the next ball is launched.
+    /// an id in here may already be gone from the world. A quick kickoff must
+    /// leave the fire visible, so only match resets cut these effects short.
     pub(crate) transient_visuals: Vec<EntityId>,
     /// When true, every collider in the world is outlined in bright magenta
     /// lines. Toggle with F1. Useful for confirming collider geometry lines
     /// up with sprite art.
     pub(crate) debug_colliders: bool,
-    /// Engine pause menu (Esc/Start toggles during a match).
+    /// Engine pause menu (Esc/Start toggles during a match), with the Settings menu in it.
     pub(crate) pause: PauseMenu,
+    /// The same Settings menu, opened from the title screen.
+    pub(crate) settings_menu: SettingsMenu,
     /// The title screen's art, loaded in `init`; `None` when it did not load, and the
     /// title keeps its plain centred menu.
     pub(crate) title_art: Option<TitleArt>,
@@ -499,7 +461,8 @@ impl Default for PongGame {
             frame_count: 0,
             transient_visuals: Vec::new(),
             debug_colliders: false,
-            pause: PauseMenu::new(),
+            pause: PauseMenu::with_settings(crate::menu::settings_descriptor()),
+            settings_menu: SettingsMenu::new(crate::menu::settings_descriptor()),
             title_art: None,
             achievements_scroll: 0.0,
             music: crate::music::Music::default(),
