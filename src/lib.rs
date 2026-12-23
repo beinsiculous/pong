@@ -18,6 +18,8 @@ mod menu;
 mod music;
 #[cfg(test)]
 mod music_tests;
+#[cfg(test)]
+mod settings_tests;
 mod power_ups;
 mod spawning;
 mod types;

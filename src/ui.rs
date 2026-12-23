@@ -27,6 +27,14 @@ pub(crate) fn achievements_max_scroll(window_size: Vec2) -> f32 {
     (achievements_content_height() - viewport).max(0.0)
 }
 
+/// The localized line under `key` with both players' `Action1` keys, as now bound, in it.
+fn action_prompt(ctx: &GameContext, key: &str) -> String {
+    ctx.strings
+        .tr(key)
+        .replace("{p1}", &ctx.players.prompt_label(PlayerId::P1, GameAction::Action1))
+        .replace("{p2}", &ctx.players.prompt_label(PlayerId::P2, GameAction::Action1))
+}
+
 impl PongGame {
     fn menu_style(&self) -> MenuStyle {
         MenuStyle::from_theme(&self.current_theme())
@@ -54,6 +62,7 @@ impl PongGame {
                 TitleItem::SinglePlayer => strings.tr("title.single").to_string(),
                 TitleItem::TwoPlayer => strings.tr("title.two").to_string(),
                 TitleItem::Achievements => strings.tr("title.achievements").to_string(),
+                TitleItem::Settings => strings.tr("title.settings").to_string(),
                 TitleItem::Language => format!(
                     "{}: {}",
                     strings.tr("title.language"),
@@ -72,6 +81,9 @@ impl PongGame {
             y = panel.item(ctx.ui, y, item, i as u8 == selection, &style);
         }
         panel.hint(ctx.ui, &hint, &style);
+        if self.settings_menu.is_open() {
+            self.settings_menu.draw_in_context(ctx, &style);
+        }
     }
 
     fn draw_achievements(&self, ctx: &mut GameContext) {
@@ -229,7 +241,7 @@ impl PongGame {
 
         match &self.state {
             GameState::Serving => {
-                let serve = ctx.strings.tr("serve.prompt").to_string();
+                let serve = action_prompt(ctx, "serve.prompt");
                 let pause = ctx.strings.tr("serve.pause").to_string();
                 ctx.ui.label_centered(&serve, Vec2::new(cx, cy - 50.0));
                 ctx.ui.label_centered(&pause, Vec2::new(cx, cy - 24.0));
@@ -242,7 +254,7 @@ impl PongGame {
                     (GameMode::TwoPlayer, false) => "over.p2_wins",
                 };
                 let msg = ctx.strings.tr(msg_key).to_string();
-                let again = ctx.strings.tr("over.again").to_string();
+                let again = action_prompt(ctx, "over.again");
                 let hint = ctx.strings.tr("over.hint").to_string();
                 let style = self.menu_style();
                 let panel = MenuPanel::new(&msg, Vec2::new(cx, cy), 340.0, 1);
@@ -255,17 +267,16 @@ impl PongGame {
 
         if self.pause.is_active() {
             let style = self.menu_style();
+            let text = |key: &str| ctx.strings.tr(key).to_string();
+            let title = text("pause.title");
+            let items = ["pause.resume", "pause.restart", "pause.quit_title", "pause.exit_game"].map(text);
+            let hint = text("pause.hint");
             let labels = PauseMenuLabels {
-                title: ctx.strings.tr("pause.title"),
-                items: [
-                    ctx.strings.tr("pause.resume"),
-                    ctx.strings.tr("pause.restart"),
-                    ctx.strings.tr("pause.quit_title"),
-                    ctx.strings.tr("pause.exit_game"),
-                ],
-                hint: ctx.strings.tr("pause.hint"),
+                title: &title,
+                items: items.each_ref().map(String::as_str),
+                hint: &hint,
             };
-            self.pause.draw_labeled(ctx.ui, ctx.window_size, &style, &labels);
+            self.pause.draw_labeled_with_settings(ctx, &style, &labels);
         }
     }
 }

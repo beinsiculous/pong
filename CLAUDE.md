@@ -40,7 +40,9 @@ This is a single-crate game (`insiculous_pong`) built on the in-house `insiculou
 
 **Paths:** assets and saves resolve through `game_root()` in main.rs (exe directory if it contains `assets/`, else `CARGO_MANIFEST_DIR`), so `cargo run` works from any cwd. Achievements persist to `saves/pong_achievements.json`; achievement definitions and unlock logic live in `achievements.rs` and register with the engine's achievement system in `register_achievements()`, which the engine calls before the window opens; `cargo run -- --achievements-manifest <path>` exports the list.
 
-**Localization (Jul 2026):** every player-facing string goes through `ctx.strings.tr("key")`; the tables live in `assets/locales/{en,pirate}.ron` (engine loads them via the default `locales` dir under the asset base). Both files MUST define the same key set — `locale_files_have_matching_keys` in achievements.rs enforces it. The title menu's "Language" item cycles locales and re-registers achievements (id-keyed insert refreshes names/descriptions without touching unlocks; keys are `ach.<id>.name`/`ach.<id>.desc`). Pirate's locale file names `fonts/BlackSamsGold-ej5e.ttf`, so switching also swaps the game font. The pause overlay localizes via `PauseMenu::draw_labeled` + `PauseMenuLabels`; difficulty/chaos menu labels come from `Difficulty::label_key()` / `chaos_label_key()` in types.rs.
+**Settings:** the engine's shared `SettingsMenu` opens from the title row and from the pause menu, both built from `settings_descriptor()` in `menu.rs`, which names what each `GameAction` does in Tong. `main.rs` and the non-editor half of `web_entry.rs` name the studio slot and the `tong` game slot. The title's Settings and Language rows answer to this machine's devices only (`MenuInput::read_local_title_confirm`), so a Party Room guest cannot change the host's preferences. `settings_tests.rs` holds all of it.
+
+**Localization (Jul 2026):** every player-facing string goes through `ctx.strings.tr("key")`; the tables live in `assets/locales/{en,pirate}.ron` (engine loads them via the default `locales` dir under the asset base). Both files MUST define the same key set — `locale_files_have_matching_keys` in achievements.rs enforces it. The title menu's "Language" item cycles locales and re-registers achievements (id-keyed insert refreshes names/descriptions without touching unlocks; keys are `ach.<id>.name`/`ach.<id>.desc`). Pirate's locale file names `fonts/BlackSamsGold-ej5e.ttf`, so switching also swaps the game font. The pause overlay localizes via `PauseMenu::draw_labeled_with_settings` + `PauseMenuLabels`; the shared Settings menu reads its own `settings.*` keys; difficulty/chaos menu labels come from `Difficulty::label_key()` / `chaos_label_key()` in types.rs.
 
 ## Tong (landed 2026-09-15)
 
@@ -232,7 +234,7 @@ the beat and the telemetry. The constants are in `src/constants.rs`, the tests i
   regeneration; runtime uses the committed closure. `music-source/README.md` documents
   rebuilding and installation through the engine's save API.
 
-- Website release bundles use game `/games/tong/v11/` and editor
+- Website release bundles use game `/games/tong/v12/` and editor
   `/playground/pong/v9/`. The matching site content and bundles
   are prepared in `insiculous_web`; its dev/main merges deploy staging/production.
   Keep the current and previous versions on the site for deploy overlap and rollback; older releases live in Git history. The four-place checklists in

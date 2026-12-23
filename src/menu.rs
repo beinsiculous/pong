@@ -13,6 +13,7 @@ pub(crate) enum TitleItem {
     SinglePlayer,
     TwoPlayer,
     Achievements,
+    Settings,
     Language,
     Exit,
 }
@@ -22,6 +23,7 @@ pub(crate) const TITLE_ITEMS: &[TitleItem] = &[
     TitleItem::SinglePlayer,
     TitleItem::TwoPlayer,
     TitleItem::Achievements,
+    TitleItem::Settings,
     TitleItem::Language,
     TitleItem::Exit,
 ];
@@ -29,6 +31,7 @@ pub(crate) const TITLE_ITEMS: &[TitleItem] = &[
 pub(crate) const TITLE_ITEMS: &[TitleItem] = &[
     TitleItem::SinglePlayer,
     TitleItem::TwoPlayer,
+    TitleItem::Settings,
     TitleItem::Language,
     TitleItem::Exit,
 ];
@@ -52,8 +55,25 @@ pub(crate) fn chaos_panel(title: &str, window_size: Vec2) -> MenuPanel {
     MenuPanel::new(title, window_size / 2.0, 400.0, 4)
 }
 
+/// What the shared Settings menu shows for Tong, from the title and from the pause menu.
+pub(crate) fn settings_descriptor() -> SettingsDescriptor {
+    SettingsDescriptor::new().with_player_count(2).with_actions([
+        ActionLabel::new(GameAction::MoveUp, "settings.action.move_up", "Tong Up"),
+        ActionLabel::new(GameAction::MoveDown, "settings.action.move_down", "Tong Down"),
+        ActionLabel::new(GameAction::MoveLeft, "settings.action.jaw_left", "Work Jaw Left"),
+        ActionLabel::new(GameAction::MoveRight, "settings.action.jaw_right", "Work Jaw Right"),
+        ActionLabel::new(GameAction::Action1, "settings.action.serve", "Serve"),
+    ])
+}
+
 impl PongGame {
     pub(crate) fn update_title_input(&mut self, ctx: &mut GameContext, selection: u8) {
+        if self.settings_menu.is_open() {
+            if self.settings_menu.update(ctx).locale_changed {
+                crate::achievements::register_all(ctx.achievements, ctx.strings);
+            }
+            return;
+        }
         let input = MenuInput::read(ctx.input);
         let mouse = title_layout("", ctx.window_size, self.title_art.as_ref(), &crate::constants::TITLE_MENU)
             .panel
@@ -69,6 +89,9 @@ impl PongGame {
         self.state = GameState::TitleScreen { selection };
 
         if input.confirm || mouse.clicked.is_some() {
+            // A Party Room guest steers these menus too, but the host's own preferences
+            // answer to the devices on this machine only.
+            let local_confirm = MenuInput::read_local_title_confirm(ctx.input) || mouse.clicked.is_some();
             match TITLE_ITEMS[selection as usize] {
                 TitleItem::SinglePlayer => {
                     self.state = GameState::DifficultySelect { selection: 1 };
@@ -81,13 +104,20 @@ impl PongGame {
                     self.achievements_scroll = 0.0;
                     self.state = GameState::Achievements;
                 }
-                TitleItem::Language => {
+                TitleItem::Settings if local_confirm => {
+                    self.settings_menu.open();
+                    // From this frame on, so the editor's own shortcuts never act behind it.
+                    ctx.request_modal_input_capture();
+                }
+                TitleItem::Language if local_confirm => {
                     // Language: cycle locale, then re-register achievements
                     // so their names/descriptions pick up the new language
                     // (id-keyed insert — unlock state is untouched).
                     ctx.strings.cycle_locale();
+                    ctx.settings.set_preferred_locale(Some(ctx.strings.current_locale().to_string()));
                     crate::achievements::register_all(ctx.achievements, ctx.strings);
                 }
+                TitleItem::Settings | TitleItem::Language => {}
                 TitleItem::Exit => ctx.request_exit(),
             }
         }
