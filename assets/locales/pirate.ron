@@ -36,7 +36,7 @@ LocaleFile(
         "players.space": "Space",
         "players.invalid": "Use 1-16 letters, digits, spaces, ' or -",
         "players.invalidOutfit": "This outfit is unavailable.",
-        "players.full": "16 mates saved. Delete one to add another.",
+        "players.full": "Crew full. Play as Guest or pick a mate to delete.",
         "players.failed": "Cannot use this change. Reopen Crew.",
         "players.discard": "Discard session edits and reload?",
         "players.type": "Type yer name or pick a letter and add it.",
