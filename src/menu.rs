@@ -72,13 +72,18 @@ pub(crate) fn choose_toggled_jaws(settings: &mut SettingsManager) {
 /// What the shared Settings menu shows for Tong, from the title and from the pause menu.
 /// The fixed controls aim: `gameplay::paddles` reads them without going through a binding.
 pub(crate) fn settings_descriptor() -> SettingsDescriptor {
-    let mut descriptor = SettingsDescriptor::new()
+    let [aim_left, aim_right, aim_down, aim_up] = crate::controls::AIM;
+    SettingsDescriptor::new()
         .with_player_count(2)
         .with_actions([
             ActionLabel::new(GameAction::MoveUp, "settings.action.move_up", "Tong Up"),
             ActionLabel::new(GameAction::MoveDown, "settings.action.move_down", "Tong Down"),
             ActionLabel::new(GameAction::MoveLeft, "settings.action.move_left", "Tong Left"),
             ActionLabel::new(GameAction::MoveRight, "settings.action.move_right", "Tong Right"),
+            ActionLabel::new(aim_up, "settings.action.aim_up", "Aim Up"),
+            ActionLabel::new(aim_down, "settings.action.aim_down", "Aim Down"),
+            ActionLabel::new(aim_left, "settings.action.aim_left", "Aim Left"),
+            ActionLabel::new(aim_right, "settings.action.aim_right", "Aim Right"),
             ActionLabel::new(GameAction::Action1, "settings.action.jaws", "Work Jaws"),
         ])
         .with_custom_setting(CustomSettingSpec::cycle(
@@ -90,17 +95,8 @@ pub(crate) fn settings_descriptor() -> SettingsDescriptor {
                 CustomSettingOption::new(JAWS_TOGGLE, "settings.jaws.toggle", "Toggle"),
             ],
             JAWS_HOLD,
-        ));
-    for key in crate::controls::AIM_KEYS.into_iter().flatten() {
-        descriptor = descriptor.with_fixed_control(PlayerSource::Keyboard(key), "settings.fixed.aim", "Aim");
-    }
-    for axis in [GamepadAxis::RightStickX, GamepadAxis::RightStickY] {
-        for direction in [AxisDirection::Negative, AxisDirection::Positive] {
-            descriptor =
-                descriptor.with_fixed_control(PlayerSource::PadAxis(axis, direction), "settings.fixed.aim", "Aim");
-        }
-    }
-    descriptor
+        ))
+        .with_default_bindings(crate::controls::default_bindings())
 }
 
 impl PongGame {

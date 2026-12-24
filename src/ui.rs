@@ -27,20 +27,80 @@ pub(crate) fn achievements_max_scroll(window_size: Vec2) -> f32 {
     (achievements_content_height() - viewport).max(0.0)
 }
 
-/// The localized line under `key`, naming the controls as now bound: `{p1_move}` and
-/// `{p2_move}` are each player's movement keys, `{p1}` and `{p2}` each player's `Action1`.
-fn control_prompt(ctx: &GameContext, players: &InputSettings, key: &str) -> String {
-    let mut line = ctx.strings.tr(key).to_string();
-    for (player, name) in [(PlayerId::P1, "p1"), (PlayerId::P2, "p2")] {
-        let label = |action| players.prompt_label(player, action);
-        let movement =
-            [GameAction::MoveUp, GameAction::MoveLeft, GameAction::MoveDown, GameAction::MoveRight].map(label);
-        let separator = if movement.iter().all(|key| key.chars().count() == 1) { "" } else { " " };
+/// Up, left, down and right, the order a cluster of keys is named in: WASD.
+const MOVEMENT: [GameAction; 4] =
+    [GameAction::MoveUp, GameAction::MoveLeft, GameAction::MoveDown, GameAction::MoveRight];
+
+/// Aim in the same order.
+fn aiming() -> [GameAction; 4] {
+    let [left, right, down, up] = crate::controls::AIM;
+    [up, left, down, right]
+}
+
+/// The localized line under `key`, naming the controls as now bound: `{p1_move}`, `{p1_aim}`
+/// and `{p1}` are player one's movement keys, aim keys and `Action1`, `{p2...}` player two's, and
+/// `{pad...}` the gamepad's. Two players whose gamepads differ are both named, and one without a
+/// gamepad is not.
+fn control_prompt(ctx: &GameContext, players: &InputSettings, lone_player: bool, key: &str) -> String {
+    let strings = &ctx.strings;
+    let mut line = strings.tr(key).to_string();
+    let seats = [(PlayerId::P1, "p1", "hud.p1"), (PlayerId::P2, "p2", "hud.p2")];
+    for (player, name, _) in seats {
         line = line
-            .replace(&format!("{{{name}_move}}"), &movement.join(separator))
-            .replace(&format!("{{{name}}}"), &label(GameAction::Action1));
+            .replace(&format!("{{{name}_move}}"), &key_cluster(strings, players, player, MOVEMENT))
+            .replace(&format!("{{{name}_aim}}"), &key_cluster(strings, players, player, aiming()))
+            .replace(&format!("{{{name}}}"), &players.prompt_label(player, GameAction::Action1));
     }
-    line
+    let on_pads = |of: &dyn Fn(PlayerId) -> String| {
+        let named: Vec<(&str, String)> = seats
+            .into_iter()
+            .filter(|&(player, ..)| has_pad(players, lone_player, player))
+            .map(|(player, _, title)| (strings.tr(title), of(player)))
+            .collect();
+        match named.as_slice() {
+            [(first, one), (second, other)] if one != other => format!("{first} {one}, {second} {other}"),
+            _ => named.first().map(|(_, control)| control.clone()).unwrap_or_default(),
+        }
+    };
+    line.replace("{pad_move}", &on_pads(&|player| pad_cluster(strings, players, player, MOVEMENT)))
+        .replace("{pad_aim}", &on_pads(&|player| pad_cluster(strings, players, player, aiming())))
+        .replace("{pad}", &on_pads(&|player| players.pad_prompt_label(player, GameAction::Action1)))
+}
+
+/// Whether `player` is a person in this match with a gamepad assigned.
+fn has_pad(players: &InputSettings, lone_player: bool, player: PlayerId) -> bool {
+    players.pad_of(player).is_some() && !(lone_player && player == PlayerId::P2)
+}
+
+/// Four direction keys as a person names them: "WASD", "Arrows", or one by one.
+fn key_cluster(strings: &Strings, players: &InputSettings, player: PlayerId, actions: [GameAction; 4]) -> String {
+    let labels = actions.map(|action| players.prompt_label(player, action));
+    if labels == ["UP", "LEFT", "DOWN", "RIGHT"] {
+        return strings.tr("help.arrows").to_string();
+    }
+    let separator = if labels.iter().all(|label| label.chars().count() == 1) { "" } else { " " };
+    labels.join(separator)
+}
+
+/// Four gamepad directions the same way: a stick or the D-pad by its name when it is all four.
+fn pad_cluster(strings: &Strings, players: &InputSettings, player: PlayerId, actions: [GameAction; 4]) -> String {
+    use AxisDirection::{Negative, Positive};
+    use GamepadAxis::{LeftStickX, LeftStickY, RightStickX, RightStickY};
+    use GamepadButton::{DPadDown, DPadLeft, DPadRight, DPadUp};
+    let stick = |x, y| [(y, Positive), (x, Negative), (y, Negative), (x, Positive)].map(|(axis, sign)| PlayerSource::PadAxis(axis, sign));
+    let whole = [
+        ("help.left_stick", stick(LeftStickX, LeftStickY)),
+        ("help.right_stick", stick(RightStickX, RightStickY)),
+        ("help.dpad", [DPadUp, DPadLeft, DPadDown, DPadRight].map(PlayerSource::PadButton)),
+    ];
+    let Some(bindings) = players.player(player) else { return String::new() };
+    whole
+        .iter()
+        .find(|(_, sources)| actions.iter().zip(sources).all(|(&action, &source)| bindings.is_driven_by(action, source)))
+        .map_or_else(
+            || actions.map(|action| players.pad_prompt_label(player, action)).join(" "),
+            |(name, _)| strings.tr(name).to_string(),
+        )
 }
 
 impl PongGame {
@@ -258,6 +318,7 @@ impl PongGame {
             ctx.ui.label_centered(&boost_text, Vec2::new(cx, 68.0));
         }
 
+        let lone_player = self.settings.mode == GameMode::SinglePlayer;
         match &self.state {
             GameState::Serving => {
                 let grip = if crate::menu::jaws_toggle(ctx.settings) {
@@ -269,7 +330,10 @@ impl PongGame {
                 if self.settings.mode == GameMode::TwoPlayer {
                     lines.push("help.p2");
                 }
-                lines.extend(["help.pad", grip, "help.bat", "serve.pause"]);
+                if [PlayerId::P1, PlayerId::P2].into_iter().any(|player| has_pad(ctx.players, lone_player, player)) {
+                    lines.push("help.pad");
+                }
+                lines.extend([grip, "help.bat", "serve.pause"]);
                 ctx.ui
                     .rect_rounded(Rect::new(cx - 256.0, cy - 174.0, 512.0, 132.0), panel, 12.0);
                 let lower_height = 29.0 * (lines.len() - 4) as f32 + 17.0;
@@ -281,8 +345,11 @@ impl PongGame {
                     } else {
                         cy + 62.0 + (index - 4) as f32 * 29.0
                     };
-                    let line = control_prompt(ctx, &ctx.players.for_match(self.settings.mode == GameMode::SinglePlayer), key);
-                    ctx.ui.label_centered_styled(&line, Vec2::new(cx, y), cream, 18.0);
+                    // As bound, not as `for_match` has it: each tong answers to its own player alone.
+                    let line = control_prompt(ctx, ctx.players, lone_player, key);
+                    // Longer names than the panel was drawn for shrink to stay inside it.
+                    let fitted = (488.0 / ctx.ui.measure_text_styled(&line, 18.0).x.max(1.0)).min(1.0) * 18.0;
+                    ctx.ui.label_centered_styled(&line, Vec2::new(cx, y), cream, fitted);
                 }
             }
             GameState::GameOver { left_wins } => {
@@ -293,7 +360,7 @@ impl PongGame {
                     (GameMode::TwoPlayer, false) => "over.p2_wins",
                 };
                 let msg = ctx.strings.tr(msg_key).to_string();
-                let again = control_prompt(ctx, &ctx.players.for_match(self.settings.mode == GameMode::SinglePlayer), "over.again");
+                let again = control_prompt(ctx, &ctx.players.for_match(lone_player), lone_player, "over.again");
                 let hint = ctx.strings.tr("over.hint").to_string();
                 let style = self.menu_style();
                 let panel = MenuPanel::new(&msg, Vec2::new(cx, cy), 340.0, 1);

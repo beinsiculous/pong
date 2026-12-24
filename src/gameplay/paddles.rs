@@ -1,7 +1,7 @@
 //! Independent movement and aim, shared by both humans and the CPU.
 use super::{entity_position, jaws};
 use crate::constants::*;
-use crate::controls::AIM_KEYS;
+use crate::controls::AIM;
 use crate::jaw::JAW_AXIS_DEAD_ZONE;
 use crate::types::*;
 use engine_core::prelude::*;
@@ -15,18 +15,7 @@ struct Command {
 }
 
 fn human(ctx: &GameContext, player: PlayerId) -> Command {
-    let key = |code| if ctx.input.is_key_pressed(code) { 1.0 } else { 0.0 };
-    let [left, right, down, up] = AIM_KEYS[player.index()].map(key);
-    let pad = ctx
-        .players
-        .pad_of(player)
-        .and_then(|id| ctx.input.gamepads().get_gamepad(id));
-    let axis = |axis| pad.map_or(0.0, |pad| pad.axis_value(axis));
-    let stick = Vec2::new(axis(GamepadAxis::RightStickX), axis(GamepadAxis::RightStickY));
-    let mut aim = Vec2::new(right - left, up - down);
-    if stick.length() > JAW_AXIS_DEAD_ZONE {
-        aim = stick;
-    }
+    let mut aim = Vec2::from(ctx.players.aim(player, AIM, JAW_AXIS_DEAD_ZONE, ctx.input));
     let movement = Vec2::new(
         ctx.players.move_x(player, ctx.input),
         ctx.players.move_y(player, ctx.input),

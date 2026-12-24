@@ -44,10 +44,14 @@ LocaleFile(
         "help.hold": "Hold to nab, release to fling.",
         "serve.prompt": "Haul the patty to yer grill!",
         "serve.pause": "Move to sail   /   ESC to drop anchor",
-        "help.p1": "P1   {p1_move} move   /   Arrows aim   /   {p1} or click",
-        "help.p2": "P2   {p2_move} move   /   TFGH aim   /   {p2}",
-        "help.pad": "Pad   Left stick move   /   Right stick aim   /   A",
+        "help.p1": "P1   {p1_move} move   /   {p1_aim} aim   /   {p1} or click",
+        "help.p2": "P2   {p2_move} move   /   {p2_aim} aim   /   {p2}",
+        "help.pad": "Pad   {pad_move} move   /   {pad_aim} aim   /   {pad}",
         "help.bat": "Close near the patty to grab. Swing closed to bat.",
+        "help.arrows": "Arrows",
+        "help.left_stick": "Left stick",
+        "help.right_stick": "Right stick",
+        "help.dpad": "D-pad",
 
         // Game over
         "over.you_win": "VICTORY, ARRR!",
@@ -132,10 +136,13 @@ LocaleFile(
         "settings.action.move_left": "Oar to Port",
         "settings.action.move_right": "Oar to Starboard",
         "settings.action.jaws": "Snap the Jaws",
+        "settings.action.aim_up": "Aim Aloft",
+        "settings.action.aim_down": "Aim Below",
+        "settings.action.aim_left": "Aim to Port",
+        "settings.action.aim_right": "Aim to Starboard",
 
         // Controls the game reads directly, named when one is refused as a binding
         "settings.controls.fixed": "be lashed to",
-        "settings.fixed.aim": "Aim",
 
         // How a press works the jaws: held, or one press to grip and one to throw
         "settings.jaws": "Jaws",
