@@ -181,14 +181,14 @@ impl PongGame {
             .collect();
         let hint = strings.tr("title.hint").to_string();
 
-        let layout = title_layout(&title, ctx.window_size, self.title_art.as_ref(), &crate::constants::TITLE_MENU);
+        let layout = title_layout(&title, ctx.window_size, self.title_art.as_ref(), &crate::constants::TITLE_MENU, ctx.touch.menu_scale());
         draw_title_art(ctx.ui, ctx.window_size, &layout, self.title_art.as_ref());
         let panel = layout.panel;
         let mut y = panel.begin(ctx.ui, &style);
         for (i, item) in items.iter().enumerate() {
             y = panel.item(ctx.ui, y, item, i as u8 == selection, &style);
         }
-        panel.hint(ctx.ui, &hint, &style);
+        panel.hint(ctx.ui, ctx.touch.wording(&hint, ""), &style);
         if self.settings_menu.is_open() {
             self.settings_menu.draw_in_context(ctx, &style);
         }
@@ -274,28 +274,28 @@ impl PongGame {
             ctx.ui.label_styled("v", Vec2::new(marker_x, content_bottom + 12.0), desc_color, 14.0);
         }
 
-        let hint = ctx.strings.tr("ach.hint").to_string();
+        let hint = ctx.strings.tr(ctx.touch.wording("ach.hint", "touch.back")).to_string();
         panel.hint(ctx.ui, &hint, &style);
     }
 
     fn draw_difficulty(&self, ctx: &mut GameContext, selection: u8) {
         let style = self.menu_style();
         let window_title = ctx.strings.tr("diff.window").to_string();
-        let panel = difficulty_panel(&window_title, ctx.window_size);
+        let panel = difficulty_panel(&window_title, ctx.window_size, ctx.touch.menu_scale());
         let mut y = panel.begin(ctx.ui, &style);
         let items = [Difficulty::Easy, Difficulty::Medium, Difficulty::Hard];
         for (i, diff) in items.iter().enumerate() {
             let label = ctx.strings.tr(diff.label_key()).to_string();
             y = panel.item(ctx.ui, y, &label, i as u8 == selection, &style);
         }
-        let hint = ctx.strings.tr("diff.hint").to_string();
+        let hint = ctx.strings.tr(ctx.touch.wording("diff.hint", "touch.menu_back")).to_string();
         panel.hint(ctx.ui, &hint, &style);
     }
 
     fn draw_chaos(&self, ctx: &mut GameContext, selection: u8) {
         let style = self.menu_style();
         let window_title = ctx.strings.tr("chaos.window").to_string();
-        let panel = chaos_panel(&window_title, ctx.window_size);
+        let panel = chaos_panel(&window_title, ctx.window_size, ctx.touch.menu_scale());
         let mut y = panel.begin(ctx.ui, &style);
         for (i, mode) in ChaosMode::ALL.iter().enumerate() {
             let label = ctx.strings.tr(chaos_label_key(*mode)).to_string();
@@ -369,14 +369,16 @@ impl PongGame {
                 } else {
                     "help.hold"
                 };
-                let mut lines = vec!["serve.prompt", "help.p1"];
+                let mut lines = vec!["serve.prompt", ctx.touch.wording("help.p1", "touch.pads")];
                 if self.settings.mode == GameMode::TwoPlayer {
                     lines.push("help.p2");
                 }
-                if [PlayerId::P1, PlayerId::P2].into_iter().any(|player| has_pad(ctx.players, lone_player, player)) {
+                let names_a_pad = !(lone_player && ctx.touch.is_shown());
+                if names_a_pad && [PlayerId::P1, PlayerId::P2].into_iter().any(|player| has_pad(ctx.players, lone_player, player)) {
                     lines.push("help.pad");
                 }
-                lines.extend([grip, "help.bat", "serve.pause"]);
+                lines.extend([grip, "help.bat", ctx.touch.wording("serve.pause", "touch.serve")]);
+                let text_size = if ctx.touch.is_shown() { 24. } else { 18. };
                 let [upper, lower] = serve_panels(view, lines.len());
                 for (area, prompts) in [(upper, &lines[..4]), (lower, &lines[4..])] {
                     ctx.ui.rect_rounded(area, panel, 12.);
@@ -389,8 +391,8 @@ impl PongGame {
                             area.width,
                             height,
                         );
-                        let width = ctx.ui.measure_text_styled(&line, 18.).x;
-                        let size = height.min(18. * ((area.width - 20.) / width.max(1.)).min(1.));
+                        let width = ctx.ui.measure_text_styled(&line, text_size).x;
+                        let size = height.min(text_size * ((area.width - 20.) / width.max(1.)).min(1.));
                         ctx.ui.label_in_bounds_styled(
                             &line,
                             row,
@@ -410,10 +412,13 @@ impl PongGame {
                     (GameMode::TwoPlayer, false) => "over.p2_wins",
                 };
                 let msg = ctx.strings.tr(msg_key).to_string();
-                let again = control_prompt(ctx, &ctx.players.for_match(lone_player), lone_player, "over.again");
-                let hint = ctx.strings.tr("over.hint").to_string();
+                let again = match ctx.touch.label(GameAction::Action1) {
+                    Some(button) => ctx.strings.tr("touch.again").replace("{button}", button),
+                    None => control_prompt(ctx, &ctx.players.for_match(lone_player), lone_player, "over.again"),
+                };
+                let hint = ctx.strings.tr(ctx.touch.wording("over.hint", "touch.over_hint")).to_string();
                 let style = self.menu_style();
-                let panel = MenuPanel::new(&msg, view.center(), 340.0, 1);
+                let panel = MenuPanel::new(&msg, view.center(), 340.0, 1).scaled(ctx.touch.menu_scale());
                 let y = panel.begin(ctx.ui, &style);
                 panel.line(ctx.ui, y, &again, &style);
                 panel.hint(ctx.ui, &hint, &style);

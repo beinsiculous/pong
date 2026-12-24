@@ -235,7 +235,7 @@ the beat and the telemetry. The constants are in `src/constants.rs`, the tests i
   regeneration; runtime uses the committed closure. `music-source/README.md` documents
   rebuilding and installation through the engine's save API.
 
-- Build the playable game for `/games/tong/v14/`. The local editor
+- Build the playable game for `/games/tong/v15/`. The local editor
   uses `/playground/pong/v11/` for its changed asset set. Studio keeps
   the published v10 editor and its original assets together until a separate
   editor rollout. Keep the previous playable version for rollback. The checks in

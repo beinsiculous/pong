@@ -49,6 +49,8 @@ LocaleFile(
         "players.retryHint": "Session only. Save failed. Retry when ready.",
         "players.missing": "Some outfits are unavailable.",
         "players.saved": "Saved",
+        "players.touch": "Tap to choose. Menu to belay.",
+        "players.gamepad": "D-pad to choose   /   A to select   /   B to belay",
         "players.hint": "Arrows to choose   /   Enter to select   /   Esc to belay",
         "players.look.candy": "Candy stripes",
         "players.look.ice": "Ice checks",
@@ -113,6 +115,12 @@ LocaleFile(
         "over.p2_wins": "CAP'N 2 TAKES THE BOOTY!",
         "over.again": "{p1} or {p2} fer another voyage",
         "over.hint": "ESC to port",
+        "touch.again": "{button} fer another voyage",
+        "touch.over_hint": "Menu to port",
+        "touch.back": "Tap to sail back",
+        "touch.menu_back": "Menu turns tail",
+        "touch.pads": "Port pad moves   /   starboard pad aims",
+        "touch.serve": "Move to sail",
 
         // Pause menu
         "pause.title": "ANCHORED",
