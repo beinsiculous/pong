@@ -58,6 +58,12 @@ LocaleFile(
         "over.p2_wins": "PLAYER 2 WINS!",
         "over.again": "{p1} or {p2} to play again",
         "over.hint": "ESC for title screen",
+        "touch.again": "{button} to play again",
+        "touch.over_hint": "Menu for title screen",
+        "touch.back": "Tap to go back",
+        "touch.menu_back": "Menu goes back",
+        "touch.pads": "Left pad moves   /   right pad aims",
+        "touch.serve": "Move to start",
 
         // Pause menu
         "pause.title": "PAUSED",

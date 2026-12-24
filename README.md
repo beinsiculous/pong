@@ -20,6 +20,8 @@ persist to `saves/pong_achievements.json`.
 
 ## Controls
 
+On a touch screen the controls are on the screen: two pads (move, and turn the tong) and Grip, beside Menu, which pauses or goes back. Tap a menu row to choose it.
+
 **Menus** — `W`/`S` or `↑`/`↓` to navigate, `Enter`/`Space` to confirm,
 `Escape` to go back.
 

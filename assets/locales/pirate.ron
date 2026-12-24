@@ -60,6 +60,12 @@ LocaleFile(
         "over.p2_wins": "CAP'N 2 TAKES THE BOOTY!",
         "over.again": "{p1} or {p2} fer another voyage",
         "over.hint": "ESC to port",
+        "touch.again": "{button} fer another voyage",
+        "touch.over_hint": "Menu to port",
+        "touch.back": "Tap to sail back",
+        "touch.menu_back": "Menu turns tail",
+        "touch.pads": "Port pad moves   /   starboard pad aims",
+        "touch.serve": "Move to sail",
 
         // Pause menu
         "pause.title": "ANCHORED",

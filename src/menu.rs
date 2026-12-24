@@ -48,11 +48,11 @@ pub(crate) fn title_index(item: TitleItem) -> u8 {
 pub(crate) fn achievements_panel(title: &str, window_size: Vec2) -> MenuPanel {
     MenuPanel::new(title, window_size / 2.0, window_size.x - 120.0, 15)
 }
-pub(crate) fn difficulty_panel(title: &str, window_size: Vec2) -> MenuPanel {
-    MenuPanel::new(title, window_size / 2.0, 360.0, 3)
+pub(crate) fn difficulty_panel(title: &str, window_size: Vec2, menu_scale: f32) -> MenuPanel {
+    MenuPanel::new(title, window_size / 2.0, 360.0, 3).scaled(menu_scale)
 }
-pub(crate) fn chaos_panel(title: &str, window_size: Vec2) -> MenuPanel {
-    MenuPanel::new(title, window_size / 2.0, 400.0, 4)
+pub(crate) fn chaos_panel(title: &str, window_size: Vec2, menu_scale: f32) -> MenuPanel {
+    MenuPanel::new(title, window_size / 2.0, 400.0, 4).scaled(menu_scale)
 }
 
 const JAWS_SETTING: &str = "jaws";
@@ -108,7 +108,7 @@ impl PongGame {
             return;
         }
         let input = MenuInput::read(ctx.input);
-        let mouse = title_layout("", ctx.window_size, self.title_art.as_ref(), &crate::constants::TITLE_MENU)
+        let mouse = title_layout("", ctx.window_size, self.title_art.as_ref(), &crate::constants::TITLE_MENU, ctx.touch.menu_scale())
             .panel
             .mouse_select(ctx.input);
         let selection = mouse.hovered.unwrap_or(selection);
@@ -181,7 +181,7 @@ impl PongGame {
 
     pub(crate) fn update_difficulty_input(&mut self, ctx: &mut GameContext, selection: u8) {
         let input = MenuInput::read(ctx.input);
-        let mouse = difficulty_panel("", ctx.window_size).mouse_select(ctx.input);
+        let mouse = difficulty_panel("", ctx.window_size, ctx.touch.menu_scale()).mouse_select(ctx.input);
         let selection = mouse.hovered.unwrap_or(selection);
         let mut selection = input.navigate(selection, 3);
         if let Some(row) = mouse.clicked {
@@ -204,7 +204,7 @@ impl PongGame {
 
     pub(crate) fn update_chaos_input(&mut self, ctx: &mut GameContext, selection: u8) {
         let input = MenuInput::read(ctx.input);
-        let mouse = chaos_panel("", ctx.window_size).mouse_select(ctx.input);
+        let mouse = chaos_panel("", ctx.window_size, ctx.touch.menu_scale()).mouse_select(ctx.input);
         let count = ChaosMode::ALL.len() as u8;
         let selection = mouse.hovered.unwrap_or(selection);
         let mut selection = input.navigate(selection, count);

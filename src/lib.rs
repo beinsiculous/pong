@@ -23,6 +23,8 @@ mod music_tests;
 mod settings_tests;
 mod power_ups;
 mod spawning;
+#[cfg(test)]
+mod touch_tests;
 mod types;
 mod ui;
 
@@ -56,6 +58,10 @@ pub fn game_config(asset_base: &str) -> GameConfig {
         .with_startup_splashes(STARTUP_CARDS)
         .with_window_icon(WINDOW_ICON)
         .with_asset_base_path(asset_base)
+        .with_touch_controls(
+            TouchControls::new(TouchLayout::MoveAimAction)
+                .with_button(GameAction::Action1, "Grip"),
+        )
         .with_default_bindings(controls::default_bindings())
 }
 
