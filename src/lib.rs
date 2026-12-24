@@ -56,6 +56,7 @@ pub fn game_config(asset_base: &str) -> GameConfig {
         .with_startup_splashes(STARTUP_CARDS)
         .with_window_icon(WINDOW_ICON)
         .with_asset_base_path(asset_base)
+        .with_default_bindings(controls::default_bindings())
 }
 
 /// Load one synced sheet by the path its spec names. Fail-loud: the sheets ship with
@@ -80,6 +81,7 @@ impl Game for PongGame {
         let font_path = std::path::Path::new(ctx.assets.base_path()).join("fonts/font.ttf");
         if let Ok(font) = ctx.ui.load_font_file(&font_path.to_string_lossy()) {
             ctx.ui.set_default_font(font);
+            self.score_font = Some(font);
         }
 
         let tex = ctx.assets.create_solid_color(1, 1, [255, 255, 255, 255]).unwrap();
@@ -130,7 +132,7 @@ impl Game for PongGame {
         // entity, and gameplay events queue impulses into it.
         self.playfield.backdrop = Some(spawn_backdrop(ctx.world, &self.current_theme()));
 
-        controls::clear_aim_keys(ctx.players);
+        controls::settle(ctx.players);
         self.music.start(ctx);
         log::info!("tong: init complete");
     }
@@ -147,8 +149,8 @@ impl Game for PongGame {
             _ => self.update_gameplay(ctx),
         }
 
-        // After the menus, whose controls reset brings the engine's own defaults back.
-        controls::clear_aim_keys(ctx.players);
+        // After the menus: loading a save, or resetting from it, can leave aim unbound.
+        controls::settle(ctx.players);
         self.update_entity_visibility(ctx);
         self.draw_ui(ctx);
     }

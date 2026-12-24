@@ -414,6 +414,8 @@ pub struct PongGame {
     pub(crate) score: Scoreboard,
     pub(crate) power_ups: PowerUpState,
     pub(crate) sheets: Sheets,
+    /// The font the score is drawn in, whatever the language.
+    pub(crate) score_font: Option<FontHandle>,
     pub(crate) frame_count: u32,
 
     /// Every detached effect entity — a collected pickup's puff, a scored ball's fire.
@@ -458,6 +460,7 @@ impl Default for PongGame {
             score: Scoreboard::default(),
             power_ups: PowerUpState::default(),
             sheets: Sheets::default(),
+            score_font: None,
             frame_count: 0,
             transient_visuals: Vec::new(),
             debug_colliders: false,

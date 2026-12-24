@@ -252,14 +252,102 @@ fn the_jaws_choice_made_in_settings_survives_a_restart_and_a_new_match() {
     std::fs::remove_dir_all(&directory).ok();
 }
 
+/// Where the left tong points in a rally after `key` was held for ten frames.
+fn left_aim(harness: &mut GameHarness<PongGame>, key: KeyCode) -> Vec2 {
+    // Moving serves, and nothing aims before the serve.
+    harness.tap(KeyCode::KeyD);
+    left_tong_travel(harness, key);
+    harness.game().tongs.left.aim
+}
+
 #[test]
-fn a_key_the_game_reads_directly_is_refused_as_a_binding() {
+fn an_aim_key_rebound_in_settings_turns_the_tong_and_the_help_names_it() {
     let mut harness = in_a_match();
     open_from_pause(&mut harness);
-    harness.await_a_binding_in_settings("Work Jaws");
-    harness.tap(KeyCode::KeyT);
-    assert!(harness.draws_text("T is fixed to Aim"));
-    harness.context(|_, ctx| assert_eq!(ctx.players.prompt_label(PlayerId::P1, GameAction::Action1), "SPACE"));
+    harness.rebind_in_settings("Aim Up", KeyCode::KeyU);
+    harness.tap(KeyCode::Escape);
+    harness.tap(KeyCode::Escape);
+    harness.step(FRAME, &[]);
+    assert!(harness.draws_text("P1   WASD move   /   U LEFT DOWN RIGHT aim   /   SPACE or click"));
+
+    assert_eq!(left_aim(&mut harness, KeyCode::ArrowDown), -Vec2::Y);
+    assert_eq!(left_aim(&mut harness, KeyCode::ArrowUp), -Vec2::Y, "the old key aims nothing");
+    assert_eq!(left_aim(&mut harness, KeyCode::KeyU), Vec2::Y);
+}
+
+#[test]
+fn an_aim_key_given_to_another_action_takes_that_actions_key_in_return() {
+    let mut harness = in_a_match();
+    open_from_pause(&mut harness);
+    harness.rebind_in_settings("Work Jaws", KeyCode::ArrowUp);
+    harness.tap(KeyCode::Escape);
+    harness.tap(KeyCode::Escape);
+    left_aim(&mut harness, KeyCode::ArrowDown);
+    assert_eq!(left_aim(&mut harness, KeyCode::Space), Vec2::Y);
+}
+
+#[test]
+fn the_controls_tab_resets_player_two_to_tongs_keys_and_not_the_engines_arrows() {
+    let mut harness = in_a_match();
+    open_from_pause(&mut harness);
+    harness.tap(KeyCode::Tab);
+    harness.tap(KeyCode::Tab);
+    harness.tap(KeyCode::ArrowRight);
+    harness.context(|_, ctx| {
+        ctx.players.rebind_with_swap(PlayerId::P2, GameAction::MoveUp, PlayerSource::Keyboard(KeyCode::KeyU)).unwrap();
+    });
+    // The two resets are the last rows, and up from the first row comes round to them.
+    harness.tap(KeyCode::ArrowUp);
+    harness.tap(KeyCode::ArrowUp);
+    harness.tap(KeyCode::Enter);
+    assert!(harness.draws_text("P2 controls reset"));
+    harness.context(|_, ctx| {
+        assert_eq!(ctx.players.prompt_label(PlayerId::P2, GameAction::MoveUp), "I");
+        assert_eq!(ctx.players.prompt_label(PlayerId::P1, crate::controls::AIM[3]), "UP", "player one still aims with it");
+    });
+}
+
+#[test]
+fn the_defaults_are_no_edit_of_the_players() {
+    let mut harness = booted(config());
+    harness.context(|_, ctx| {
+        assert_eq!(ctx.players.prompt_label(PlayerId::P1, crate::controls::AIM[3]), "UP");
+        assert!(ctx.players.collected_edit_ops().is_empty(), "{:?}", ctx.players.collected_edit_ops());
+    });
+}
+
+#[test]
+fn a_lone_players_help_names_the_key_that_aims_after_player_two_took_theirs() {
+    let mut harness = in_a_match();
+    harness.game_mut().settings.mode = GameMode::SinglePlayer;
+    harness.context(|game, ctx| {
+        ctx.players.rebind_with_swap(PlayerId::P2, crate::controls::AIM[3], PlayerSource::Keyboard(KeyCode::ArrowUp)).unwrap();
+        game.start_match(ctx);
+    });
+    harness.step(FRAME, &[]);
+    assert!(harness.draws_text("P1   WASD move   /   T LEFT DOWN RIGHT aim   /   SPACE or click"));
+    assert_eq!(left_aim(&mut harness, KeyCode::KeyT), Vec2::Y);
+}
+
+#[test]
+fn the_gamepad_help_names_the_controls_as_now_bound() {
+    let mut harness = in_a_match();
+    assert!(harness.draws_text("Pad   Left stick move   /   Right stick aim   /   A"));
+    harness.context(|_, ctx| {
+        let on_pad = |button| PlayerSource::PadButton(button);
+        ctx.players.rebind_with_swap(PlayerId::P1, GameAction::Action1, on_pad(GamepadButton::RightBumper)).unwrap();
+    });
+    harness.step(FRAME, &[]);
+    assert!(harness.draws_text("Pad   Left stick move   /   Right stick aim   /   P1 RB, P2 A"));
+
+    harness.game_mut().settings.mode = GameMode::SinglePlayer;
+    harness.context(|game, ctx| game.start_match(ctx));
+    harness.step(FRAME, &[]);
+    assert!(harness.draws_text("Pad   Left stick move   /   Right stick aim   /   RB"), "one player has one gamepad");
+
+    harness.context(|_, ctx| ctx.players.assign_pad(PlayerId::P1, None));
+    harness.step(FRAME, &[]);
+    assert!(!harness.draws_text("Pad   Left stick move   /   Right stick aim   /   RB"), "a pad set to none is not named");
 }
 
 #[test]
@@ -309,4 +397,14 @@ fn a_swapped_out_key_restarts_a_match_for_two_and_not_for_one() {
     assert!(harness.draws_text("SPACE or W to play again"));
     harness.tap(KeyCode::KeyW);
     assert!(!is_over(&harness));
+}
+
+#[test]
+fn the_score_keeps_its_plain_digits_in_every_language() {
+    let mut harness = in_a_match();
+    let english = harness.font_of("P1   0 : 0   P2").expect("the score");
+    harness.context(|_, ctx| ctx.strings.set_locale("pirate"));
+    harness.tap(KeyCode::F12);
+    assert_eq!(harness.font_of("CAP'N 1   0 : 0   CAP'N 2"), Some(english));
+    assert_ne!(harness.font_of("Haul the patty to yer grill!").expect("the help"), english, "Pirate has a font of its own");
 }
