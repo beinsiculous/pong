@@ -278,12 +278,12 @@ impl PongGame {
 
         let score_text = match self.settings.mode {
             GameMode::SinglePlayer => format!(
-                "{} {}  :  {} {}",
+                "{}   {} : {}   {}",
                 ctx.strings.tr("hud.you"), self.score.left,
                 self.score.right, ctx.strings.tr("hud.cpu"),
             ),
             GameMode::TwoPlayer => format!(
-                "{} {}  :  {} {}",
+                "{}   {} : {}   {}",
                 ctx.strings.tr("hud.p1"), self.score.left,
                 self.score.right, ctx.strings.tr("hud.p2"),
             ),
@@ -292,10 +292,13 @@ impl PongGame {
         // bottom wall (window_h-20)..window_h, so keep glyphs clear of both.
         let panel = Color::new(0.075, 0.06, 0.12, 0.94);
         let cream = Color::new(1.0, 0.96, 0.82, 1.0);
-        ctx.ui
-            .rect_rounded(Rect::new(cx - 96.0, 4.0, 192.0, 30.0), panel, 8.0);
-        ctx.ui
-            .label_centered_styled(&score_text, Vec2::new(cx, 25.0), cream, 18.0);
+        let score_box = Rect::new(cx - 96.0, 4.0, 192.0, 30.0);
+        ctx.ui.rect_rounded(score_box, panel, 8.0);
+        // Always in the game's own font: Pirate's draws a 1 as a tick no taller than an apostrophe.
+        match self.score_font {
+            Some(font) => ctx.ui.label_in_bounds_with_font(&score_text, score_box, TextAlign::Center, cream, font, 18.0),
+            None => ctx.ui.label_centered_styled(&score_text, Vec2::new(cx, 25.0), cream, 18.0),
+        }
 
         let theme = self.current_theme();
         if let Some(banner) = theme.banner_text {

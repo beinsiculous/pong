@@ -15,14 +15,11 @@ struct Command {
 }
 
 fn human(ctx: &GameContext, player: PlayerId) -> Command {
-    let mut aim = Vec2::from(ctx.players.aim(player, AIM, JAW_AXIS_DEAD_ZONE, ctx.input));
+    let aim = Vec2::from(ctx.players.aim(player, AIM, JAW_AXIS_DEAD_ZONE, ctx.input));
     let movement = Vec2::new(
         ctx.players.move_x(player, ctx.input),
         ctx.players.move_y(player, ctx.input),
     );
-    if aim == Vec2::ZERO && ctx.input.remote_players().player(player).is_some() {
-        aim = movement;
-    }
     Command {
         movement: movement.clamp_length_max(1.0),
         aim: aim.normalize_or_zero(),
@@ -164,6 +161,24 @@ impl PongGame {
 mod tests {
     use super::*;
     use crate::gameplay::entity_y;
+    #[test]
+    fn a_phone_aims_apart_from_moving_and_the_aim_stays_when_let_go() {
+        use engine_core::test_support::{GameHarness, InputEvent};
+
+        let asset_base = format!("{}/assets", env!("CARGO_MANIFEST_DIR"));
+        let mut harness = GameHarness::new(PongGame::default(), crate::game_config(&asset_base));
+        harness.game_mut().settings.mode = GameMode::TwoPlayer;
+        harness.game_mut().state = GameState::Playing;
+        harness.step(1.0 / 60.0, &[]);
+
+        let [_, _, _, aim_up] = REMOTE_ACTION_CUSTOM;
+        for action_mask in [REMOTE_ACTION_MOVE_LEFT | aim_up, REMOTE_ACTION_MOVE_LEFT] {
+            let player = PlayerId::P2;
+            harness.step(1.0 / 60.0, &[InputEvent::RemotePlayerUpdated { player, action_mask, move_x: 0.0, move_y: 0.0 }]);
+            assert_eq!(harness.game_mut().tongs.get_mut(Side::Right).aim, Vec2::Y);
+        }
+    }
+
     #[test]
     fn remote_player_p2_steers_right_tong_and_stops_on_clear() {
         use engine_core::test_support::{GameHarness, InputEvent};

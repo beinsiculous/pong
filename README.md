@@ -29,7 +29,7 @@ persist to `saves/pong_achievements.json`.
 | P2 | IJKL | TFGH | Enter |
 | Either gamepad | Left stick | Right stick | A |
 
-Movement and jaws can be rebound under **Settings → Controls**. The aim keys are fixed.
+Movement, aim and jaws can all be rebound under **Settings → Controls**.
 
 Move to start. Your tong remembers its last aim. Close with the tips near a patty to
 grab it or steal it after a brief grace period. Carrying slows you down. Open tongs
@@ -37,8 +37,8 @@ pass through a patty. Close early and swing to bat a loose patty.
 
 In **Settings**, choose **Hold** to grip while the button is down and throw on release,
 or **Toggle** to grab and throw with separate presses. The choice applies to both humans.
-Press Escape or Start to pause. The phone controller protocol provides one movement
-vector, so remote aim follows movement.
+Press Escape or Start to pause. A Party Room phone has its own aim buttons beside its
+movement buttons.
 
 `F1` during a match toggles the in-game collider debug overlay (magenta
 outlines drawn over the sprites) — the outline is the jaw the tong is drawing,

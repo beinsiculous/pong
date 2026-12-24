@@ -398,3 +398,13 @@ fn a_swapped_out_key_restarts_a_match_for_two_and_not_for_one() {
     harness.tap(KeyCode::KeyW);
     assert!(!is_over(&harness));
 }
+
+#[test]
+fn the_score_keeps_its_plain_digits_in_every_language() {
+    let mut harness = in_a_match();
+    let english = harness.font_of("P1   0 : 0   P2").expect("the score");
+    harness.context(|_, ctx| ctx.strings.set_locale("pirate"));
+    harness.tap(KeyCode::F12);
+    assert_eq!(harness.font_of("CAP'N 1   0 : 0   CAP'N 2"), Some(english));
+    assert_ne!(harness.font_of("Haul the patty to yer grill!").expect("the help"), english, "Pirate has a font of its own");
+}
