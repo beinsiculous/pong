@@ -4,8 +4,7 @@ pub(crate) const WIN_W: f32 = 800.0;
 pub(crate) const WIN_H: f32 = 600.0;
 
 // --- the sheets ---------------------------------------------------------------------
-// The bounds are measured from the synced PNGs (the executor's `report-4.md` carries
-// the measurement): the opaque box of the named reference frame inside its own cell.
+// Use the opaque box in the reference cell so bows and flames cannot enlarge a hit.
 
 const TONG_CELL: Vec2 = Vec2::new(64.0, 96.0);
 /// The tong's `closed` frame — frame 5 of the sheet: 22 x 78, centred in its cell.
@@ -35,15 +34,20 @@ const FLAME_IDLE_BOUNDS: (Vec2, Vec2) = (Vec2::new(9.0, 4.0), Vec2::new(25.0, 31
 const COURT_TILE_CELL: Vec2 = Vec2::new(64.0, 64.0);
 const COURT_EDGE_CELL: Vec2 = Vec2::new(64.0, 16.0);
 
-/// The left tong. The right tong is its own sheet, not a mirrored copy — the art
-/// carries both halves of the character.
+/// Turn both facings to match the opening aim of each player.
+pub(crate) const PREVIEW_TURN: ImageRotation = ImageRotation::Right;
+pub(crate) const CANDY_MUSTARD: &str = "sprites/ai_tong_candy_mustard.aseprite";
+pub(crate) const CANDY_BERRY: &str = "sprites/ai_tong_candy_berry.aseprite";
+pub(crate) const ICE_MUSTARD: &str = "sprites/ai_tong_ice_mustard.aseprite";
+pub(crate) const ICE_BERRY: &str = "sprites/ai_tong_ice_berry.aseprite";
+
 pub(crate) const TONG_LEFT: SheetSpec = SheetSpec {
-    path: "sprites/ai_tong_left.aseprite",
+    path: "sprites/ai_tong_candy.aseprite",
     cell: TONG_CELL,
     bounds: TONG_CLOSED_BOUNDS,
 };
 pub(crate) const TONG_RIGHT: SheetSpec = SheetSpec {
-    path: "sprites/ai_tong_right.aseprite",
+    path: "sprites/ai_tong_ice.aseprite",
     cell: TONG_CELL,
     bounds: TONG_CLOSED_BOUNDS,
 };
@@ -120,7 +124,7 @@ pub(crate) const PADDLE_W: f32 = TONG_CLOSED_BOUNDS.1.x - TONG_CLOSED_BOUNDS.0.x
 pub(crate) const PADDLE_H: f32 = TONG_CLOSED_BOUNDS.1.y - TONG_CLOSED_BOUNDS.0.y;
 
 
-/// The meatball's collider: the body's measured width, and one circle on it.
+/// The patty keeps the same body width in every flame pose.
 pub(crate) const BALL_SIZE: f32 = MEATBALL_BODY_BOUNDS.1.x - MEATBALL_BODY_BOUNDS.0.x;
 pub(crate) const BALL_RADIUS: f32 = BALL_SIZE / 2.0;
 
@@ -148,7 +152,7 @@ pub(crate) const GRILL_DEPTH: f32 = -0.5;
 /// counts are `ceil(WIN / COURT_TILE_PX)` each way, computed where the map is built.
 pub(crate) const COURT_TILE_PX: f32 = 64.0;
 
-/// A goal's fire: the scored meatball burns at its last position for this long.
+/// The scored patty burns at its last position for this many seconds.
 pub(crate) const GOAL_FIRE_LIFETIME: f32 = 1.5;
 
 /// The backdrop grid's alpha, well under the preset's resting value: the lattice
@@ -224,11 +228,7 @@ mod tests {
 
     #[test]
     fn test_every_state_plays_a_clip_its_sheet_really_has() {
-        // The synced PNGs and their sidecars, read through the engine's own GPU-free
-        // load path — the one check that ties the game's tables to the committed art.
-        // The cell in the spec, over the real PNG, must also cut the sheet into the
-        // rows and columns the art really has: a wrong cell would show up here as the
-        // wrong grid, not as a silently stretched sprite.
+        // A repacked grid can break frame swaps even when every tag still exists.
         let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
         let sheets = [
             (&TONG_LEFT, tong_machines(), (4, 7)),
@@ -249,7 +249,7 @@ mod tests {
             assert_eq!(
                 (prepared.sheet.grid.cols, prepared.sheet.grid.rows),
                 expected_grid,
-                "{}: the declared {}x{} cell does not cut the PNG into {expected_grid:?}",
+                "{}: the declared {}x{} cell does not cut the sheet into {expected_grid:?}",
                 spec.path, spec.cell.x, spec.cell.y
             );
             assert_eq!(prepared.filter, TextureFilter::Nearest, "{}: pixel art", spec.path);

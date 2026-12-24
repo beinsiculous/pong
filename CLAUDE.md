@@ -14,6 +14,28 @@ cargo test <test_name>        # run a single test
 
 The game depends on the `insiculous_2d` engine by relative path (`../../insiculous_2d`); both checkouts must sit side by side or nothing builds. Engine crates used: `engine_core` (always) and `editor_integration` (only behind the `editor` feature).
 
+## Local players
+
+The `grips.rs` catalog, preview and equipment changes match The Food Pyramid byte for byte. Use
+`scripts/check-tong-jaw-sync.sh` in the working set to compare both the jaw block
+and that file. Tong reads the layered masters, faces across the counter and
+uses the live actor's aim. Keep all variants in the original left master's
+frame order. The old right master reversed the two banks of clips.
+The `TONG_LEFT` and `TONG_RIGHT` specs name the candy and ice references.
+Both grips can face either way. Each seat starts with the required candy
+sheet until its own wardrobe choice resolves.
+`wardrobe.rs` changes the texture without releasing a held patty or rebuilding
+the paddle. `player_labels.rs` marks each moving tong and draws its score portrait.
+
+The title menu allows changes to both seats. Pause allows outfit changes for
+active local players. Run the engine wardrobe update before handling game
+input and keep the pause clock stopped while editing. Names come from
+`Wardrobe::label`, which hides them while a Party Room shares the screen.
+Keep seat numbers visible even when names are hidden. The editor uses a
+temporary roster. Browser profiles live in `beinsiculous.games.tong.players`
+and native profiles in `tong.players.json`. The match score resets each game.
+Achievements stay in the shared device slot.
+
 ## Architecture
 
 This is a single-crate game (`insiculous_pong`) built on the in-house `insiculous_2d` ECS engine. `PongGame` (in `src/types.rs`) implements the engine's `Game` trait in `src/main.rs` — `init()` spawns all entities, `update()` runs once per frame. With `--features editor` the identical game runs inside the engine's scene editor via `editor_integration::run_game_with_editor`, and at `/playground/tong/` in the browser (the same feature, built by the engine's `build_wasm.sh --kind editor` and served from the site); no game code changes between the modes.
@@ -58,7 +80,7 @@ the former `beinsiculous.games.pong.*` keys read at boot.
   into the game, and `--check` compares the copies with the pinned blobs. Edit the
   art in `deion_assets` and re-sync. The working set's `scripts/check-sprite-sync.sh`
   checks the game's manifest and copies.
-- **The sheets block** in `src/constants.rs` names each sheet once (the engine's `SheetSpec`,
+- **The sheets block** in `src/constants.rs` defines each reference sheet (the engine's `SheetSpec`,
   from the prelude — every re-skin shares the one type): its path, its cell, and the opaque
   bounds of the reference frame the collider is measured from. The cell
   drives the draw scale; the bounds drive the collider and the `Sprite.offset` that lands the art
@@ -67,13 +89,13 @@ the former `beinsiculous.games.pong.*` keys read at boot.
   | subject | cell | collider | anchor |
   |---|---|---|---|
   | tong (left / right) | 64×96 | the jaw pose the drawn frame is (table below) | centred |
-  | meatball | 48×48 | circle r 15.5 | (−0.5, +8.5) — the body sits low, fire above it |
+  | patty | 48×48 | circle r 15.5 | (−0.5, +8.5) — the body sits low, fire above it |
   | grill | 96×192 | none — the goal sensor scores | centred |
   | pickup (flame / knife) | 32×32 | circle r 12 (the unchanged `POWERUP_SIZE`) | centred; the art's own 1 px is deliberately not applied |
   | court tile / wall rail | 64×64 / 64×16 | none | centred |
 
-  **The jaw's five poses** are measured from the left tong's `_up` cells, per row from the synced
-  PNG, and live in `src/jaw.rs` (the working of them, frame by frame, is `gameplay/jaws.rs`). The measured block there — between its two `shared tong jaw` markers, the stick's dead zone included — is held byte-identical in `games/breakout/src/jaw.rs`, whose paddle is the same tong laid on its side; the working set's `scripts/check-tong-jaw-sync.sh` diffs the two, so a change lands in both or neither. Every open pose
+  **The jaw's five poses** are measured row by row from the original tong's `_up` cells
+  in the exported sheet, and live in `src/jaw.rs` (the working of them, frame by frame, is `gameplay/jaws.rs`). The measured block there — between its two `shared tong jaw` markers, the stick's dead zone included — is held byte-identical in `games/breakout/src/jaw.rs`, whose paddle is the same tong laid on its side; the working set's `scripts/check-tong-jaw-sync.sh` diffs the two, so a change lands in both or neither. Every open pose
   is four capsules: two arms from the one hinge — the cell's mirror axis, 33.5 below the centre —
   to that pose's tips, 27.5 above the centre, and on each tip a pad, 11 px wide from row 26 up to
   the domed top at row 9 (a vertical capsule of radius 5.5 from 26.5 to 33.5, reaching 39 like the
@@ -89,7 +111,7 @@ the former `beinsiculous.games.pong.*` keys read at boot.
 
   A tip's centre is half its mouth plus half a pad (5.5 px) out from the axis, so the mouth is
   the whole of what closes, and the pad capsules' inner faces *are* the mouth. Every mouth is
-  narrower than the meatball, so a grip attaches the patty to the tips without wedging it between the arms. The `_down` collider is the `_up` one mirrored in y, which is how the art draws it
+  narrower than the patty, so a grip attaches the patty to the tips without wedging it between the arms. The `_down` collider is the `_up` one mirrored in y, which is how the art draws it
   too: both tongs are one body, carried both ways up.
 
   **The collider follows the drawn frame.** `clip_poses` gives a pose per clip frame, and each
@@ -100,13 +122,14 @@ the former `beinsiculous.games.pong.*` keys read at boot.
   game frame: a lag of one game frame, a sixth of the shortest pose.
 
 - **Animation is the engine's `ClipStateMachine`** — the game declares a table and never polls a
-  clip. The state names are constants in `src/types.rs`, and they are the sidecars' clip names: a
-  rename in the art is a rename in the table.
+  clip. The constants in `src/types.rs` must match the Aseprite tag names.
+  `MEATBALL` still names the patty in code. Its idle body spans 31×25 pixels
+  starting at (9, 20). The taller flames leave the hit circle alone.
 
   | subject | table |
   |---|---|
   | tong | ten states, the five clips in each facing: `open_up`/`open_down` (Stay) · `closing_*` → `closed_*` · `closed_*` (Stay) · `opening_*` → `open_*` · `scored_on_*` → the jaw it rests at |
-  | meatball | `idle` (Stay) · `toasted` (Stay) |
+  | patty | `idle` (Stay) · `toasted` (Stay) · the separate goal effect uses `on_fire` |
   | grill | `idle` (Stay) · `score` → `idle` |
   | pickup | `idle` (Stay); the puff it leaves plays `collect` → despawn |
 
@@ -212,10 +235,10 @@ the beat and the telemetry. The constants are in `src/constants.rs`, the tests i
   regeneration; runtime uses the committed closure. `music-source/README.md` documents
   rebuilding and installation through the engine's save API.
 
-- Website release bundles use game `/games/tong/v13/` and editor
-  `/playground/pong/v10/`. The matching site content and bundles
-  are prepared in `insiculous_web`; its dev/main merges deploy staging/production.
-  Keep the current and previous versions on the site for deploy overlap and rollback; older releases live in Git history. The four-place checklists in
+- Build the playable game for `/games/tong/v14/`. The local editor
+  uses `/playground/pong/v11/` for its changed asset set. Studio keeps
+  the published v10 editor and its original assets together until a separate
+  editor rollout. Keep the previous playable version for rollback. The checks in
   `src/web_entry.rs` must agree for every later release.
 
 ## Work tracking

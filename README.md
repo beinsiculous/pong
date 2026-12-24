@@ -18,6 +18,26 @@ Assets and saves resolve relative to the executable (falling back to the crate
 directory), so `cargo run` works from any working directory. Achievements
 persist to `saves/pong_achievements.json`.
 
+## Players
+
+Play immediately as a guest or open **Players** on the title screen. Use
+the arrows and Enter or the D-pad and A to choose a seat, create a player,
+pick a look and **Apply**. You can type a name or choose letters on screen.
+Each local player can have a different name and outfit.
+
+Pick candy stripes or ice checks and clip a mustard or berry bow to the hinge.
+The grips turn with your aim and travel with the jaws as you carry a patty.
+**The Food Pyramid** has the same wardrobe and keeps a separate choice.
+
+Pause with Escape or Start and open **Players** to change gear mid-match.
+Choose **Cancel** to keep your previous look. **Animate** and **Step pose**
+let you inspect the outfit at your own pace. Change seats and names at the
+title screen.
+
+Named players save locally for this game. Guest outfits last for the session.
+If the game reports **Session only**, your changes will last until you leave.
+The match score lasts for that game. Achievements stay shared on the device.
+
 ## Controls
 
 **Menus** — `W`/`S` or `↑`/`↓` to navigate, `Enter`/`Space` to confirm,

@@ -103,12 +103,51 @@ fn pad_cluster(strings: &Strings, players: &InputSettings, player: PlayerId, act
         )
 }
 
+/// Keep the score, kickoff tongs and both player badges visible on a short screen.
+fn serve_panels(view: Rect, prompts: usize) -> [Rect; 2] {
+    let center = view.center();
+    let width = (view.width - 12.).clamp(24., 512.);
+    let left = center.x - width * 0.5;
+    let top = center.y - 42.;
+    let bottom = center.y + 36.;
+    let upper_height = (top - view.y - 40.).clamp(14., 132.);
+    let lower_height = (view.bottom() - bottom - 8.).clamp(14., 29. * (prompts - 4) as f32 + 17.);
+    [
+        Rect::new(left, top - upper_height, width, upper_height),
+        Rect::new(left, bottom, width, lower_height),
+    ]
+}
+
 impl PongGame {
     fn menu_style(&self) -> MenuStyle {
         MenuStyle::from_theme(&self.current_theme())
     }
 
     pub(crate) fn draw_ui(&self, ctx: &mut GameContext) {
+        if let Some(players) = self.wardrobe.as_ref().filter(|players| players.is_open()) {
+            self.player_font
+                .draw(ctx, |ctx| players.draw(ctx, crate::grips::preview));
+        } else {
+            self.draw_current_screen(ctx);
+        }
+        #[cfg(not(feature = "editor"))]
+        {
+            use engine_core::players_menu::{route_page_tab, TabUse};
+            let controls = match self.state {
+                GameState::Serving | GameState::Playing | GameState::GameOver { .. } => {
+                    if self.settings.mode == GameMode::TwoPlayer {
+                        TabUse::Actions(&[PlayerId::P1, PlayerId::P2])
+                    } else {
+                        TabUse::Actions(&[PlayerId::P1])
+                    }
+                }
+                _ => TabUse::Menu,
+            };
+            route_page_tab(ctx, &self.settings_menu, &self.pause, controls);
+        }
+    }
+
+    fn draw_current_screen(&self, ctx: &mut GameContext) {
         match &self.state {
             GameState::TitleScreen { selection } => self.draw_title(ctx, *selection),
             GameState::DifficultySelect { selection } => self.draw_difficulty(ctx, *selection),
@@ -130,6 +169,7 @@ impl PongGame {
                 TitleItem::SinglePlayer => strings.tr("title.single").to_string(),
                 TitleItem::TwoPlayer => strings.tr("title.two").to_string(),
                 TitleItem::Achievements => strings.tr("title.achievements").to_string(),
+                TitleItem::Players => strings.tr("players.title").to_string(),
                 TitleItem::Settings => strings.tr("title.settings").to_string(),
                 TitleItem::Language => format!(
                     "{}: {}",
@@ -273,9 +313,7 @@ impl PongGame {
     }
 
     fn draw_gameplay_hud(&self, ctx: &mut GameContext) {
-        let cx = ctx.window_size.x / 2.0;
-        let cy = ctx.window_size.y / 2.0;
-
+        let view = ctx.game_ui_bounds();
         let score_text = match self.settings.mode {
             GameMode::SinglePlayer => format!(
                 "{}   {} : {}   {}",
@@ -288,17 +326,18 @@ impl PongGame {
                 self.score.right, ctx.strings.tr("hud.p2"),
             ),
         };
-        // y is the text BASELINE: the top wall spans screen y 0..20 and the
-        // bottom wall (window_h-20)..window_h, so keep glyphs clear of both.
         let panel = Color::new(0.075, 0.06, 0.12, 0.94);
         let cream = Color::new(1.0, 0.96, 0.82, 1.0);
-        let score_box = Rect::new(cx - 96.0, 4.0, 192.0, 30.0);
-        ctx.ui.rect_rounded(score_box, panel, 8.0);
-        // Always in the game's own font: Pirate's draws a 1 as a tick no taller than an apostrophe.
-        match self.score_font {
-            Some(font) => ctx.ui.label_in_bounds_with_font(&score_text, score_box, TextAlign::Center, cream, font, 18.0),
-            None => ctx.ui.label_centered_styled(&score_text, Vec2::new(cx, 25.0), cream, 18.0),
-        }
+        // The Pirate font makes a 1 look like an apostrophe. Names and scores share the plain face.
+        self.player_font.draw(ctx, |ctx| {
+            let score = Rect::new(view.center().x - 96., view.y + 4., 192., 30.);
+            ctx.ui.rect_rounded(score, panel, 8.);
+            let width = ctx.ui.measure_text_styled(&score_text, 18.).x;
+            let size = 18. * ((score.width - 12.) / width.max(1.)).min(1.);
+            ctx.ui
+                .label_in_bounds_styled(&score_text, score, TextAlign::Center, cream, size, 0.);
+            self.draw_player_labels(ctx, panel, cream);
+        });
 
         let theme = self.current_theme();
         if let Some(banner) = theme.banner_text {
@@ -309,7 +348,7 @@ impl PongGame {
                 theme.banner_color.w,
             );
             ctx.ui
-                .label_centered_styled(banner, Vec2::new(cx, ctx.window_size.y - 36.0), color, 16.0);
+                .label_centered_styled(banner, Vec2::new(view.center().x, view.bottom() - 36.), color, 16.);
         }
 
         if self.power_ups.speed_boost.active() {
@@ -318,7 +357,8 @@ impl PongGame {
                 ctx.strings.tr("hud.speed_boost"),
                 self.power_ups.speed_boost.remaining(),
             );
-            ctx.ui.label_centered(&boost_text, Vec2::new(cx, 68.0));
+            ctx.ui
+                .label_centered(&boost_text, Vec2::new(view.center().x, view.y + 68.));
         }
 
         let lone_player = self.settings.mode == GameMode::SinglePlayer;
@@ -337,22 +377,29 @@ impl PongGame {
                     lines.push("help.pad");
                 }
                 lines.extend([grip, "help.bat", "serve.pause"]);
-                ctx.ui
-                    .rect_rounded(Rect::new(cx - 256.0, cy - 174.0, 512.0, 132.0), panel, 12.0);
-                let lower_height = 29.0 * (lines.len() - 4) as f32 + 17.0;
-                ctx.ui
-                    .rect_rounded(Rect::new(cx - 256.0, cy + 36.0, 512.0, lower_height), panel, 12.0);
-                for (index, key) in lines.into_iter().enumerate() {
-                    let y = if index < 4 {
-                        cy - 145.0 + index as f32 * 29.0
-                    } else {
-                        cy + 62.0 + (index - 4) as f32 * 29.0
-                    };
-                    // As bound, not as `for_match` has it: each tong answers to its own player alone.
-                    let line = control_prompt(ctx, ctx.players, lone_player, key);
-                    // Longer names than the panel was drawn for shrink to stay inside it.
-                    let fitted = (488.0 / ctx.ui.measure_text_styled(&line, 18.0).x.max(1.0)).min(1.0) * 18.0;
-                    ctx.ui.label_centered_styled(&line, Vec2::new(cx, y), cream, fitted);
+                let [upper, lower] = serve_panels(view, lines.len());
+                for (area, prompts) in [(upper, &lines[..4]), (lower, &lines[4..])] {
+                    ctx.ui.rect_rounded(area, panel, 12.);
+                    let height = (area.height - 10.) / prompts.len() as f32;
+                    for (index, key) in prompts.iter().enumerate() {
+                        let line = control_prompt(ctx, ctx.players, lone_player, key);
+                        let row = Rect::new(
+                            area.x,
+                            area.y + 5. + index as f32 * height,
+                            area.width,
+                            height,
+                        );
+                        let width = ctx.ui.measure_text_styled(&line, 18.).x;
+                        let size = height.min(18. * ((area.width - 20.) / width.max(1.)).min(1.));
+                        ctx.ui.label_in_bounds_styled(
+                            &line,
+                            row,
+                            TextAlign::Center,
+                            cream,
+                            size,
+                            0.,
+                        );
+                    }
                 }
             }
             GameState::GameOver { left_wins } => {
@@ -366,7 +413,7 @@ impl PongGame {
                 let again = control_prompt(ctx, &ctx.players.for_match(lone_player), lone_player, "over.again");
                 let hint = ctx.strings.tr("over.hint").to_string();
                 let style = self.menu_style();
-                let panel = MenuPanel::new(&msg, Vec2::new(cx, cy), 340.0, 1);
+                let panel = MenuPanel::new(&msg, view.center(), 340.0, 1);
                 let y = panel.begin(ctx.ui, &style);
                 panel.line(ctx.ui, y, &again, &style);
                 panel.hint(ctx.ui, &hint, &style);

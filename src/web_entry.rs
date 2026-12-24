@@ -3,18 +3,17 @@
 //!
 //! Saves persist to localStorage: on wasm the engine treats `GameConfig`
 //! save-path strings as localStorage keys (`engine_core::save_store`), so
-//! achievements and input bindings survive reloads under the
+//! achievements, player profiles and input bindings survive reloads under the
 //! `beinsiculous.games.tong.*` keys from the engine's `docs/WEB_SAVES.md`
 //! contract. Pong deliberately configures no score path — versus play has
 //! no single score to record.
 //!
 //! With `--features editor` the same library builds a SECOND bundle, served at
 //! `/playground/tong/`, that runs this game inside the engine's scene editor.
-//! That bundle writes none of the `beinsiculous.games.tong.*` keys above — an
-//! editor session must not record achievements, scores or bindings the site's
-//! boards read — and keeps its camera and panel layout in a slot of its own.
+//! Editor sessions keep a temporary roster and leave achievements and
+//! controls untouched. The editor stores its camera and panel layout separately.
 
-use engine_core::web::{init_web_logging, preload_assets, set_boot_status};
+use engine_core::web::{init_web_logging, preload_assets_with_optional, set_boot_status};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[cfg(not(feature = "editor"))]
@@ -34,7 +33,7 @@ use std::path::PathBuf;
 /// 3. the site's `src/content/games/<slug>.md` `wasm:` path,
 /// 4. the deployed dir `insiculous_web/public/games/<slug>/v<N>/`.
 #[cfg(not(feature = "editor"))]
-const ASSET_BASE: &str = "/games/tong/v13/assets";
+const ASSET_BASE: &str = "/games/tong/v14/assets";
 
 /// Where the editor bundle serves its assets from; also its VFS key base.
 ///
@@ -45,7 +44,7 @@ const ASSET_BASE: &str = "/games/tong/v13/assets";
 /// 3. the site's `src/content/games/<slug>.md` `editor:` path,
 /// 4. the deployed dir `insiculous_web/public/playground/<slug>/v<N>/`.
 #[cfg(feature = "editor")]
-const EDITOR_ASSET_BASE: &str = "/playground/pong/v10/assets";
+const EDITOR_ASSET_BASE: &str = "/playground/pong/v11/assets";
 
 /// The editor's preferences slot for this game.
 ///
@@ -65,7 +64,9 @@ const BOOT_ASSET_BASE: &str = EDITOR_ASSET_BASE;
 pub fn start() {
     init_web_logging();
     wasm_bindgen_futures::spawn_local(async {
-        if let Err(e) = preload_assets(BOOT_ASSET_BASE).await {
+        if let Err(e) =
+            preload_assets_with_optional(BOOT_ASSET_BASE, crate::grips::optional_asset).await
+        {
             log::error!("asset preload failed: {e}");
             set_boot_status(&format!("Failed to load assets: {e}"));
             return;
