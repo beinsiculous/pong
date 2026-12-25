@@ -59,6 +59,7 @@ pub fn game_config(asset_base: &str) -> GameConfig {
         // The art is 1x with nearest filtering, so snapping every sprite's origin to a
         // whole device pixel is what keeps it crisp at this window size (D1).
         .with_pixel_snap(true)
+        .with_min_playfield_size()
         .with_startup_splashes(STARTUP_CARDS)
         .with_window_icon(WINDOW_ICON)
         .with_asset_base_path(asset_base)
@@ -134,7 +135,9 @@ impl Game for PongGame {
             ctx.world, "Left Grill", -GRILL_X, &GRILL_LEFT, &self.sheets.grill_left));
         self.playfield.right_grill = Some(spawn_grill(
             ctx.world, "Right Grill", GRILL_X, &GRILL_RIGHT, &self.sheets.grill_right));
-        self.balls.primary = Some(self.spawn_ball(ctx.world, "Ball"));
+        let primary_ball = self.spawn_ball(ctx.world, "Ball");
+        self.balls.primary = Some(primary_ball);
+        self.initial_primary_ball = Some(primary_ball);
 
         self.playfield.left_goal = Some(spawn_goal_sensor(ctx.world, "Left Goal", -GOAL_SENSOR_X));
         self.playfield.right_goal = Some(spawn_goal_sensor(ctx.world, "Right Goal", GOAL_SENSOR_X));
@@ -173,5 +176,31 @@ impl Game for PongGame {
         controls::settle(ctx.players);
         self.update_entity_visibility(ctx);
         self.draw_ui(ctx);
+    }
+
+    fn on_play_stopped(&mut self, ctx: &mut GameContext) {
+        self.pause.close();
+        self.settings_menu.close();
+        if let Some(wardrobe) = &mut self.wardrobe {
+            wardrobe.close(ctx);
+        }
+        self.physics.clear();
+        self.music.reset_movement();
+        self.playfield.dancers.clear();
+        self.transient_visuals.clear();
+        self.balls.extras.clear();
+        self.balls.before_boost.clear();
+        self.balls.speed_mult.clear();
+        // A Ridiculous match may have promoted an extra ball into `primary`;
+        // restore the original primary ball entity ID from `init()` without
+        // relying on editable `Name` components.
+        let world_entities = ctx.world.entities();
+        self.balls.primary = self
+            .initial_primary_ball
+            .filter(|entity| world_entities.contains(entity));
+        self.power_ups = PowerUpState::default();
+        self.tongs = Tongs::default();
+        self.score.reset();
+        self.state = GameState::TitleScreen { selection: 0 };
     }
 }

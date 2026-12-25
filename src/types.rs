@@ -416,6 +416,9 @@ pub struct PongGame {
     pub(crate) playfield: Playfield,
     pub(crate) tongs: Tongs,
     pub(crate) balls: Balls,
+    /// The primary ball spawned in `init()`, restored by `on_play_stopped` without
+    /// depending on editable display names.
+    pub(crate) initial_primary_ball: Option<EntityId>,
     pub(crate) score: Scoreboard,
     pub(crate) power_ups: PowerUpState,
     pub(crate) sheets: Sheets,
@@ -464,6 +467,7 @@ impl Default for PongGame {
             playfield: Playfield::default(),
             tongs: Tongs::default(),
             balls: Balls::default(),
+            initial_primary_ball: None,
             score: Scoreboard::default(),
             power_ups: PowerUpState::default(),
             sheets: Sheets::default(),

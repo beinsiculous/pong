@@ -341,14 +341,31 @@ impl PongGame {
         let panel = Color::new(0.075, 0.06, 0.12, 0.94);
         let cream = Color::new(1.0, 0.96, 0.82, 1.0);
         // The Pirate font makes a 1 look like an apostrophe. Names and scores share the plain face.
+        let score_target_size = ctx.touch.hud_font_size(18., 12.);
+        let scaled = ctx.touch.menu_scale() > 1.0;
         self.player_font.draw(ctx, |ctx| {
-            let score = Rect::new(view.center().x - 96., view.y + 4., 192., 30.);
+            let natural_width = ctx.ui.measure_text_styled(&score_text, score_target_size).x;
+            let plate_width = if scaled {
+                (natural_width + 20.).max(192.).min(view.width - 16.)
+            } else {
+                192.
+            };
+            let plate_height = if scaled {
+                (score_target_size + 12.).max(30.)
+            } else {
+                30.
+            };
+            let score = Rect::new(
+                view.center().x - plate_width * 0.5,
+                view.y + 4.,
+                plate_width,
+                plate_height,
+            );
             ctx.ui.rect_rounded(score, panel, 8.);
-            let width = ctx.ui.measure_text_styled(&score_text, 18.).x;
-            let size = 18. * ((score.width - 12.) / width.max(1.)).min(1.);
+            let size = score_target_size * ((score.width - 12.) / natural_width.max(1.)).min(1.);
             ctx.ui
                 .label_in_bounds_styled(&score_text, score, TextAlign::Center, cream, size, 0.);
-            self.draw_player_labels(ctx, panel, cream);
+            self.draw_player_labels(ctx, panel, cream, plate_width);
         });
 
         let theme = self.current_theme();
@@ -359,8 +376,13 @@ impl PongGame {
                 theme.banner_color.z,
                 theme.banner_color.w,
             );
-            ctx.ui
-                .label_centered_styled(banner, Vec2::new(view.center().x, view.bottom() - 36.), color, 16.);
+            let banner_size = ctx.touch.hud_font_size(16., 12.);
+            ctx.ui.label_centered_styled(
+                banner,
+                Vec2::new(view.center().x, view.bottom() - (20. + banner_size)),
+                color,
+                banner_size,
+            );
         }
 
         if self.power_ups.speed_boost.active() {
@@ -369,8 +391,13 @@ impl PongGame {
                 ctx.strings.tr("hud.speed_boost"),
                 self.power_ups.speed_boost.remaining(),
             );
-            ctx.ui
-                .label_centered(&boost_text, Vec2::new(view.center().x, view.y + 68.));
+            let boost_size = ctx.touch.hud_font_size(16., 12.);
+            ctx.ui.label_centered_styled(
+                &boost_text,
+                Vec2::new(view.center().x, view.y + 68.),
+                cream,
+                boost_size,
+            );
         }
 
         let lone_player = self.settings.mode == GameMode::SinglePlayer;

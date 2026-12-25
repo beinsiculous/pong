@@ -1,7 +1,7 @@
 //! The whole game with fingers alone, through the engine's real frame.
 
 use engine_core::prelude::*;
-use engine_core::test_support::{row_centre, GameHarness, TouchMatch};
+use engine_core::test_support::{row_centre, DrawCommand, GameHarness, PhoneScreen, TouchMatch};
 
 use crate::menu::{chaos_panel, difficulty_panel};
 use crate::types::*;
@@ -35,4 +35,36 @@ fn a_match_starts_steers_pauses_resumes_and_restarts_by_touch_alone() {
         steers: (GameAction::MoveUp, place),
     };
     GameHarness::play_a_match_by_touch(harness, &walk);
+}
+
+#[test]
+fn portrait_phone_score_stays_at_least_twelve_css_px_and_inside_the_view() {
+    let mut run = harness();
+    run.use_phone(PhoneScreen::Portrait);
+    run.step(1.0 / 60.0, &[]);
+    let rows: [fn(&mut PongGame, &mut GameContext) -> Vec2; 3] = [
+        |game, ctx| {
+            row_centre(&title_layout("", ctx.window_size, game.title_art.as_ref(), &crate::constants::TITLE_MENU, ctx.touch.menu_scale()).panel, 0)
+        },
+        |_, ctx| row_centre(&difficulty_panel("", ctx.window_size, ctx.touch.menu_scale()), 0),
+        |_, ctx| row_centre(&chaos_panel("", ctx.window_size, ctx.touch.menu_scale()), 0),
+    ];
+    for row_for in rows {
+        let point = run.context(row_for);
+        run.tap_window(point);
+        run.steps(2, 1.0 / 60.0);
+    }
+    let (scale, view) = run.context(|_, ctx| (ctx.touch.menu_scale(), ctx.game_ui_bounds()));
+    let score = run
+        .ui_commands()
+        .iter()
+        .find_map(|command| match command {
+            DrawCommand::Text { data, .. } if data.text.contains("0 : 0") => Some(data),
+            _ => None,
+        })
+        .expect("score draws on portrait phone");
+    assert!(score.height / scale >= 12.0, "score is {} CSS px", score.height / scale);
+    let bounds = score.glyph_bounds().expect("score glyphs");
+    assert!(bounds.left() >= view.left() && bounds.right() <= view.right());
+    assert!(bounds.top() >= view.top() && bounds.bottom() <= view.top() + 44.0);
 }

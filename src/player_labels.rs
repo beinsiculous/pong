@@ -49,7 +49,13 @@ fn plates(
 }
 
 impl PongGame {
-    pub(crate) fn draw_player_labels(&self, ctx: &mut GameContext, panel: Color, cream: Color) {
+    pub(crate) fn draw_player_labels(
+        &self,
+        ctx: &mut GameContext,
+        panel: Color,
+        cream: Color,
+        score_plate_width: f32,
+    ) {
         let Some(players) = &self.wardrobe else {
             return;
         };
@@ -65,15 +71,16 @@ impl PongGame {
             ctx.ui,
             plates(view, &camera, positions, self.state == GameState::Serving),
         );
-        let width = ((view.width.min(WIN_W) - 192.) * 0.5 - 12.).min(292.);
+        let width = ((view.width.min(WIN_W) - score_plate_width) * 0.5 - 12.).min(292.);
         if width < 100. {
             return;
         }
+        let half_score = score_plate_width * 0.5 + 8.;
         for index in 0..2 {
             let Some(name) = players.label(index) else {
                 continue;
             };
-            let shift = if index == 0 { -104. - width } else { 104. };
+            let shift = if index == 0 { -half_score - width } else { half_score };
             let badge = Rect::new(view.center().x + shift, view.y + 4., width, 30.);
             ctx.ui.rect_rounded(badge, panel, 8.);
             let sheet = players.equipped(index);
