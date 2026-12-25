@@ -184,6 +184,7 @@ impl Game for PongGame {
         if let Some(wardrobe) = &mut self.wardrobe {
             wardrobe.close(ctx);
         }
+        self.arena.forget_match();
         self.physics.clear();
         self.music.reset_movement();
         self.playfield.dancers.clear();

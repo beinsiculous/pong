@@ -49,6 +49,15 @@ impl Default for ArenaMode {
     }
 }
 
+impl ArenaMode {
+    /// Drop the match after the editor's Stop, and let the local partner go. The restore has
+    /// already taken the match's entities, so there is nothing to despawn.
+    pub(crate) fn forget_match(&mut self) {
+        self.playing = None;
+        self.seats.forget_local_partner();
+    }
+}
+
 fn player(seat: usize) -> PlayerId {
     PlayerId(seat as u8)
 }
