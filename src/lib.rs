@@ -8,6 +8,7 @@
 //! window, `web_entry.rs` for the browser's editor bundle.
 
 mod achievements;
+mod arena;
 mod constants;
 mod controls;
 #[cfg(test)]
@@ -152,6 +153,7 @@ impl Game for PongGame {
             GameState::DifficultySelect { selection } => self.update_difficulty_input(ctx, selection),
             GameState::ChaosSelect { selection } => self.update_chaos_input(ctx, selection),
             GameState::Achievements => self.update_achievements_input(ctx),
+            GameState::Arena => self.update_arena(ctx),
             _ => self.update_gameplay(ctx),
         }
 

@@ -147,6 +147,14 @@ the former `beinsiculous.games.pong.*` keys read at boot.
   The exit is a hand-cleaned master under `deion_assets/sidescroller/…`, re-exported without
   the prefix, with the `sync.list` line moved to it.
 
+## The 4-Player Arena
+
+`src/arena/` is a mode of its own: `sim.rs` is the whole match with no engine in it (bats, patties, lives, the CPU), `view.rs` the picture, `mod.rs` the room, the input and the cues. It shares the pause gate, the tong art and `drive_tong` with the two-player game and nothing else: no physics, power-ups, achievements or scores. A patty past your tong costs a life, which is the opposite of the two-player rule.
+
+- **Who holds a seat comes from the engine's `PartySeats`**, never from who is pressing something: a guest with still thumbs sends nothing. An empty seat is the CPU's, with the lives it has left.
+- **The rules settle every seat of a frame before judging anyone**, so two tongs out at once share the result. Keep it that way: no loop may end the match partway through the seats.
+- **Only the host's machine moves the lobby and the result screen** (`MenuInput::read_local`). The classic modes and the title hear the first two seats (`CLASSIC_SEATS`).
+
 ## Music (Countertop Circuit, 2026-11)
 
 Tong plays the original *Countertop Circuit* through the engine's conductor (`training.md` §

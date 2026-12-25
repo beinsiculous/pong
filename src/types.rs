@@ -161,7 +161,7 @@ pub(crate) const PICKUP_IDLE: &str = "idle";
 pub(crate) const PICKUP_COLLECT: &str = "collect";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum GameMode { SinglePlayer, TwoPlayer }
+pub(crate) enum GameMode { SinglePlayer, TwoPlayer, Arena }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Difficulty { Easy, Medium, Hard }
@@ -205,6 +205,8 @@ pub(crate) enum GameState {
     Serving,
     Playing,
     GameOver { left_wins: bool },
+    /// The four-player arena, from its first serve to its result.
+    Arena,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -439,6 +441,8 @@ pub struct PongGame {
     pub(crate) achievements_scroll: f32,
     /// The song, its triggers, its pulse and its telemetry.
     pub(crate) music: crate::music::Music,
+    /// Who is in the four-player arena, and its match while one is on.
+    pub(crate) arena: crate::arena::ArenaMode,
 }
 
 impl PongGame {
@@ -469,6 +473,7 @@ impl Default for PongGame {
             title_art: None,
             achievements_scroll: 0.0,
             music: crate::music::Music::default(),
+            arena: crate::arena::ArenaMode::default(),
         }
     }
 }

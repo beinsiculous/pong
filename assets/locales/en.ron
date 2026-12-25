@@ -65,6 +65,27 @@ LocaleFile(
         "touch.pads": "Left pad moves   /   right pad aims",
         "touch.serve": "Move to start",
 
+        // The four-player arena
+        "title.arena": "4-Player Arena",
+        "arena.normal.desc": "Keep the patty off your own counter.",
+        "arena.insane.desc": "Each hit speeds it up a lot more.",
+        "arena.empty": "The CPU plays every empty seat.",
+        "arena.join": "Friends join from the party room. Player 2 here: press {p2_left} or {p2_right}.",
+        "arena.join_touch": "Friends join from the party room.",
+        "arena.rule": "Don't let a patty past your tong!",
+        "arena.lives": "5 lives each. Last tong standing wins.",
+        "arena.slide": "Slide along your counter. Where it hits your tong aims it.",
+        "arena.grip": "Press Grip just before it lands to catch it. Let go to throw.",
+        "arena.left": "Left Tong",
+        "arena.right": "Right Tong",
+        "arena.top": "Top Tong",
+        "arena.bottom": "Bottom Tong",
+        "arena.out": "OUT",
+        "arena.wins": "PLAYER {n} WINS!",
+        "arena.cpu_wins": "CPU (P{n}) WINS!",
+        "arena.shared": "SHARED WIN: P{n}",
+        "arena.again": "{p1} to play again",
+
         // Pause menu
         "pause.title": "PAUSED",
         "pause.resume": "Resume",

@@ -67,6 +67,27 @@ LocaleFile(
         "touch.pads": "Port pad moves   /   starboard pad aims",
         "touch.serve": "Move to sail",
 
+        // The four-player arena
+        "title.arena": "4-Scallywag Brawl",
+        "arena.normal.desc": "Keep the patty off yer own counter, arr.",
+        "arena.insane.desc": "Each clout sends it flyin' a lot faster.",
+        "arena.empty": "The CPU mans every empty post.",
+        "arena.join": "Mateys board from the party room. Player 2 here: press {p2_left} or {p2_right}.",
+        "arena.join_touch": "Mateys board from the party room.",
+        "arena.rule": "Let no patty past yer tong!",
+        "arena.lives": "5 lives apiece. Last tong afloat wins.",
+        "arena.slide": "Slide along yer counter. Where it strikes yer tong aims it.",
+        "arena.grip": "Press Grip just afore it lands to snatch it. Let go to hurl.",
+        "arena.left": "Port Tong",
+        "arena.right": "Starboard Tong",
+        "arena.top": "Bow Tong",
+        "arena.bottom": "Stern Tong",
+        "arena.out": "SUNK",
+        "arena.wins": "PLAYER {n} WINS, ARR!",
+        "arena.cpu_wins": "CPU (P{n}) WINS, BLAST!",
+        "arena.shared": "SHARED PLUNDER: P{n}",
+        "arena.again": "{p1} to brawl again",
+
         // Pause menu
         "pause.title": "ANCHORED",
         "pause.resume": "Set Sail",

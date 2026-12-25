@@ -11,8 +11,8 @@ impl PongGame {
     /// bail to the title screen from `GameOver`. Menu (Escape/pad Start)
     /// during Serving/Playing is handled by the pause gate upstream.
     pub(crate) fn handle_gameplay_input(&mut self, ctx: &mut GameContext) {
-        let primary = ctx.players.for_match(self.settings.mode == GameMode::SinglePlayer).just_activated_any(GameAction::Action1, ctx.input);
-        let menu = ctx.players.just_activated_any(GameAction::Menu, ctx.input);
+        let primary = ctx.players.for_match(self.settings.mode == GameMode::SinglePlayer).just_activated_first(CLASSIC_SEATS, GameAction::Action1, ctx.input);
+        let menu = ctx.players.just_activated_first(CLASSIC_SEATS, GameAction::Menu, ctx.input);
         match &self.state {
             GameState::Serving => {
                 if self.ready(ctx) {
@@ -45,9 +45,17 @@ impl PongGame {
     /// A match starts from a menu, a game over or the pause menu's Restart: the board
     /// laid, and the song requested again or taken back to its top (`Music::restart`).
     pub(crate) fn start_match(&mut self, ctx: &mut GameContext) {
+        if self.settings.mode == GameMode::Arena {
+            self.start_arena(ctx);
+            return;
+        }
         self.start_game(ctx.world);
         self.music.restart(ctx);
         ctx.emit_room_cue(&RoomCue::identity(PlayerId::P1, "Player 1 — Left Tong", "#3DFA7E"));
+        let first_watching = if self.settings.mode == GameMode::TwoPlayer { CLASSIC_SEATS } else { 1 };
+        for cue in watching_cues(first_watching) {
+            ctx.emit_room_cue(&cue);
+        }
         if self.settings.mode == GameMode::TwoPlayer {
             ctx.emit_room_cue(&RoomCue::identity(PlayerId::P2, "Player 2 — Right Tong", "#F5C451"));
         }
@@ -76,6 +84,7 @@ impl PongGame {
     }
 
     pub(crate) fn reset_to_title(&mut self, world: &mut World) {
+        self.leave_arena(world);
         self.clear_dancers(world);
         self.music.reset_movement();
         self.clear_transient_visuals(world);
@@ -150,7 +159,8 @@ impl PongGame {
     /// backdrop grid follows the same rule: it belongs to the match the way the tongs
     /// do, and it is the only thing here that is not a sprite.
     pub(crate) fn update_entity_visibility(&self, ctx: &mut GameContext) {
-        let visible = !matches!(
+        let in_arena = self.state == GameState::Arena;
+        let visible = !in_arena && !matches!(
             self.state,
             GameState::TitleScreen { .. }
                 | GameState::DifficultySelect { .. }
@@ -162,12 +172,12 @@ impl PongGame {
             .chain(self.playfield.wall_strips.iter().copied())
             .chain(self.playfield.left_grill)
             .chain(self.playfield.right_grill)
-            .chain(self.power_ups.active.entities())
-            .chain(self.transient_visuals.iter().copied());
+            .chain(self.power_ups.active.entities());
+        set_sprites_visible(ctx.world, self.transient_visuals.iter().copied(), visible || in_arena);
         set_sprites_visible(ctx.world, entities, visible);
         if let Some(backdrop) = self.playfield.backdrop {
             if let Some(grid) = ctx.world.get_mut::<GridBackdrop>(backdrop) {
-                grid.visible = visible;
+                grid.visible = visible || in_arena;
             }
         }
     }

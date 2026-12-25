@@ -13,6 +13,8 @@ mod jaws;
 mod paddles;
 mod scoring;
 
+pub(crate) use jaws::drive_tong;
+
 use engine_core::prelude::*;
 use crate::constants::*;
 use crate::types::*;
@@ -47,34 +49,8 @@ impl PongGame {
             self.debug_colliders = !self.debug_colliders;
         }
 
-        // Pause gate: while paused the whole match is frozen — no physics
-        // step, no input, no timers; the overlay is drawn in the UI pass.
-        if matches!(self.state, GameState::Serving | GameState::Playing) {
-            let action = self.pause.update_with_settings(ctx);
-            ctx.time_scale = self.pause.time_scale();
-            if self.pause.take_locale_changed() {
-                crate::achievements::register_all(ctx.achievements, ctx.strings);
-            }
-            match action {
-                PauseAction::Restart => { self.start_match(ctx); return; }
-                PauseAction::QuitToTitle => { self.reset_to_title(ctx.world); return; }
-                PauseAction::ExitGame => { ctx.request_exit(); return; }
-                // Skip the rest of the frame so the resuming keypress can't
-                // leak into gameplay; the world unfreezes next frame.
-                PauseAction::Resumed => {
-                    self.music.follow_pause(ctx, false);
-                    return;
-                }
-                PauseAction::Idle => {}
-            }
-            self.music.follow_pause(ctx, self.pause.is_active() && !self.pause.settings_open());
-            if self.pause.is_active() {
-                // The frozen scene stays visible under the pause overlay: the engine
-                // holds the backdrop grid still with the rest of the world (it steps on
-                // the time-scaled delta), so only the collider overlay is still ours.
-                self.emit_collider_overlay(ctx);
-                return;
-            }
+        if matches!(self.state, GameState::Serving | GameState::Playing) && self.pause_holds(ctx) {
+            return;
         }
 
         if matches!(self.state, GameState::Serving | GameState::Playing) {
@@ -114,6 +90,37 @@ impl PongGame {
         self.check_win_condition(ctx);
 
         self.emit_collider_overlay(ctx);
+    }
+
+    /// The pause gate: whether the rest of this frame belongs to the pause menu. While it is up the
+    /// whole match is frozen — no physics step, no input, no timers; the overlay is drawn in the
+    /// UI pass.
+    pub(crate) fn pause_holds(&mut self, ctx: &mut GameContext) -> bool {
+        let action = self.pause.update_with_settings(ctx);
+        ctx.time_scale = self.pause.time_scale();
+        if self.pause.take_locale_changed() {
+            crate::achievements::register_all(ctx.achievements, ctx.strings);
+        }
+        match action {
+            PauseAction::Restart => { self.start_match(ctx); return true; }
+            PauseAction::QuitToTitle => { self.reset_to_title(ctx.world); return true; }
+            PauseAction::ExitGame => { ctx.request_exit(); return true; }
+            // Skip the rest of the frame so the resuming keypress can't
+            // leak into gameplay; the world unfreezes next frame.
+            PauseAction::Resumed => {
+                self.music.follow_pause(ctx, false);
+                return true;
+            }
+            PauseAction::Idle => {}
+        }
+        self.music.follow_pause(ctx, self.pause.is_active() && !self.pause.settings_open());
+        if self.pause.is_active() {
+            // The frozen scene stays visible under the pause overlay: the engine
+            // holds the backdrop grid still with the rest of the world (it steps on
+            // the time-scaled delta), so only the collider overlay is still ours.
+            self.emit_collider_overlay(ctx);
+        }
+        self.pause.is_active()
     }
 
     /// Outline every collider in bright magenta while F1 is on. The backdrop grid is

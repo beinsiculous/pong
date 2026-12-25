@@ -41,7 +41,7 @@ fn aiming() -> [GameAction; 4] {
 /// and `{p1}` are player one's movement keys, aim keys and `Action1`, `{p2...}` player two's, and
 /// `{pad...}` the gamepad's. Two players whose gamepads differ are both named, and one without a
 /// gamepad is not.
-fn control_prompt(ctx: &GameContext, players: &InputSettings, lone_player: bool, key: &str) -> String {
+pub(crate) fn control_prompt(ctx: &GameContext, players: &InputSettings, lone_player: bool, key: &str) -> String {
     let strings = &ctx.strings;
     let mut line = strings.tr(key).to_string();
     let seats = [(PlayerId::P1, "p1", "hud.p1"), (PlayerId::P2, "p2", "hud.p2")];
@@ -104,7 +104,7 @@ fn pad_cluster(strings: &Strings, players: &InputSettings, player: PlayerId, act
 }
 
 impl PongGame {
-    fn menu_style(&self) -> MenuStyle {
+    pub(crate) fn menu_style(&self) -> MenuStyle {
         MenuStyle::from_theme(&self.current_theme())
     }
 
@@ -114,6 +114,7 @@ impl PongGame {
             GameState::DifficultySelect { selection } => self.draw_difficulty(ctx, *selection),
             GameState::ChaosSelect { selection } => self.draw_chaos(ctx, *selection),
             GameState::Achievements => self.draw_achievements(ctx),
+            GameState::Arena => self.draw_arena(ctx),
             _ => self.draw_gameplay_hud(ctx),
         }
     }
@@ -129,6 +130,7 @@ impl PongGame {
             .map(|item| match item {
                 TitleItem::SinglePlayer => strings.tr("title.single").to_string(),
                 TitleItem::TwoPlayer => strings.tr("title.two").to_string(),
+                TitleItem::Arena => strings.tr("title.arena").to_string(),
                 TitleItem::Achievements => strings.tr("title.achievements").to_string(),
                 TitleItem::Settings => strings.tr("title.settings").to_string(),
                 TitleItem::Language => format!(
@@ -255,14 +257,17 @@ impl PongGame {
     fn draw_chaos(&self, ctx: &mut GameContext, selection: u8) {
         let style = self.menu_style();
         let window_title = ctx.strings.tr("chaos.window").to_string();
-        let panel = chaos_panel(&window_title, ctx.window_size, ctx.touch.menu_scale());
+        let panel = chaos_panel(&window_title, self.chaos_menu_window(ctx), ctx.touch.menu_scale());
         let mut y = panel.begin(ctx.ui, &style);
         for (i, mode) in ChaosMode::ALL.iter().enumerate() {
             let label = ctx.strings.tr(chaos_label_key(*mode)).to_string();
             y = panel.item(ctx.ui, y, &label, i as u8 == selection, &style);
         }
 
+        let in_arena = self.settings.mode == GameMode::Arena;
         let hint_key = match ChaosMode::ALL[selection as usize] {
+            ChaosMode::Normal if in_arena => "arena.normal.desc",
+            ChaosMode::Insane if in_arena => "arena.insane.desc",
             ChaosMode::Normal => "chaos.normal.desc",
             ChaosMode::Insane => "chaos.insane.desc",
             ChaosMode::Ridiculous => "chaos.ridiculous.desc",
@@ -270,6 +275,9 @@ impl PongGame {
         };
         let hint = ctx.strings.tr(hint_key).to_string();
         panel.hint(ctx.ui, &hint, &style);
+        if self.settings.mode == GameMode::Arena {
+            self.draw_arena_lobby(ctx);
+        }
     }
 
     fn draw_gameplay_hud(&self, ctx: &mut GameContext) {
@@ -282,7 +290,7 @@ impl PongGame {
                 ctx.strings.tr("hud.you"), self.score.left,
                 self.score.right, ctx.strings.tr("hud.cpu"),
             ),
-            GameMode::TwoPlayer => format!(
+            GameMode::TwoPlayer | GameMode::Arena => format!(
                 "{}   {} : {}   {}",
                 ctx.strings.tr("hud.p1"), self.score.left,
                 self.score.right, ctx.strings.tr("hud.p2"),
@@ -361,8 +369,8 @@ impl PongGame {
                 let msg_key = match (self.settings.mode, *left_wins) {
                     (GameMode::SinglePlayer, true) => "over.you_win",
                     (GameMode::SinglePlayer, false) => "over.cpu_wins",
-                    (GameMode::TwoPlayer, true) => "over.p1_wins",
-                    (GameMode::TwoPlayer, false) => "over.p2_wins",
+                    (GameMode::TwoPlayer | GameMode::Arena, true) => "over.p1_wins",
+                    (GameMode::TwoPlayer | GameMode::Arena, false) => "over.p2_wins",
                 };
                 let msg = ctx.strings.tr(msg_key).to_string();
                 let again = match ctx.touch.label(GameAction::Action1) {
@@ -379,6 +387,10 @@ impl PongGame {
             _ => {}
         }
 
+        self.draw_pause(ctx);
+    }
+
+    pub(crate) fn draw_pause(&self, ctx: &mut GameContext) {
         if self.pause.is_active() {
             let style = self.menu_style();
             let text = |key: &str| ctx.strings.tr(key).to_string();
