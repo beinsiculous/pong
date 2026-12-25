@@ -62,11 +62,6 @@ fn place(world: &mut World, entity: EntityId, position: Vec2) {
     }
 }
 
-/// A point of the court, which is centered on the world's origin, in window pixels.
-fn on_screen(window_size: Vec2, position: Vec2) -> Vec2 {
-    window_size / 2.0 + Vec2::new(position.x, -position.y)
-}
-
 fn centered(center: Vec2, size: Vec2) -> Rect {
     Rect::new(center.x - size.x / 2.0, center.y - size.y / 2.0, size.x, size.y)
 }
@@ -74,7 +69,7 @@ fn centered(center: Vec2, size: Vec2) -> Rect {
 impl PongGame {
     pub(super) fn spawn_arena_cast(&self, world: &mut World, rules: &Arena) -> ArenaCast {
         let tongs = std::array::from_fn(|seat| {
-            let (spec, sheet) = if stands_left(seat) { (&TONG_LEFT, &self.sheets.tong_left) } else { (&TONG_RIGHT, &self.sheets.tong_right) };
+            let (spec, sheet) = if stands_left(seat) { (&TONG_LEFT, &self.sheets.plain_tongs[0]) } else { (&TONG_RIGHT, &self.sheets.plain_tongs[1]) };
             let machine = tong_machine(Facing::Up, Jaw::Closed);
             let tong = spawn_effect(world, &format!("Arena Tong {}", seat + 1), spec, sheet, Vec2::ZERO, machine, None);
             if let Some(transform) = world.get_mut::<Transform2D>(tong) {
@@ -120,20 +115,22 @@ impl PongGame {
             .replace("{p2_left}", &binding(GameAction::MoveLeft))
             .replace("{p2_right}", &binding(GameAction::MoveRight));
         let empty = ctx.strings.tr("arena.empty").to_string();
-        draw_party_lobby(ctx.ui, ctx.window_size, ctx.touch.menu_scale(), &self.arena.seats, [&join, &empty], self.score_font);
+        draw_party_lobby(ctx.ui, ctx.window_size, ctx.touch.menu_scale(), &self.arena.seats, [&join, &empty], self.player_font.handle());
     }
 
     pub(crate) fn draw_arena(&self, ctx: &mut GameContext) {
         let Some(playing) = &self.arena.playing else { return };
         let rules = &playing.rules;
-        for x in [0.0, ctx.window_size.x - COLUMN_WIDTH] {
-            ctx.ui.rect(Rect::new(x, 0.0, COLUMN_WIDTH, ctx.window_size.y), PANEL);
+        let view = ctx.game_ui_bounds();
+        let camera = ctx.game_ui_camera();
+        for x in [view.x, view.right() - COLUMN_WIDTH] {
+            ctx.ui.rect(Rect::new(x, view.y, COLUMN_WIDTH, view.height), PANEL);
         }
         for seat in 0..SEAT_COUNT {
             if rules.is_alive(seat) {
-                self.draw_counter(ctx, rules, seat);
+                self.draw_counter(ctx, &camera, rules, seat);
             }
-            self.draw_card(ctx, rules, seat);
+            self.draw_card(ctx, view, rules, seat);
         }
         if let Some(winners) = &rules.winners {
             self.draw_result(ctx, winners, playing.cpu_won);
@@ -144,29 +141,29 @@ impl PongGame {
     }
 
     /// A living seat's counter edge, the badge behind its tong, and its aim while it holds.
-    fn draw_counter(&self, ctx: &mut GameContext, rules: &Arena, seat: usize) {
+    fn draw_counter(&self, ctx: &mut GameContext, camera: &Camera, rules: &Arena, seat: usize) {
         let color = seat_color(player(seat));
         let out = OUTWARD[seat];
         let line = Vec2::new(COUNTER_LINE, COUNTER_LINE) + along(seat) * (2.0 * OPENING_HALF - COUNTER_LINE);
-        let edge = on_screen(ctx.window_size, out * (ARENA_HALF - COUNTER_LINE / 2.0));
-        ctx.ui.rect(centered(edge, line), Color::new(color.r * 0.6, color.g * 0.6, color.b * 0.6, 0.9));
+        let edge = camera.world_to_screen(out * (ARENA_HALF - COUNTER_LINE / 2.0));
+        ctx.ui.rect(centered(edge, line * camera.zoom), Color::new(color.r * 0.6, color.g * 0.6, color.b * 0.6, 0.9));
 
         let badge = out * BADGE_DISTANCE + along(seat) * rules.bats[seat].offset;
-        draw_seat_badge(ctx.ui, on_screen(ctx.window_size, badge), player(seat), BADGE_TEXT, self.score_font);
+        draw_seat_badge(ctx.ui, camera.world_to_screen(badge), player(seat), BADGE_TEXT * camera.zoom, self.player_font.handle());
 
         if rules.is_holding(seat) {
             let from = rules.bat_position(seat) - out * (BAT_DISTANCE - OPENING_HALF);
             let to = from + rules.throw_direction(seat) * AIM_LENGTH;
-            let (from, to) = (on_screen(ctx.window_size, from), on_screen(ctx.window_size, to));
+            let (from, to) = (camera.world_to_screen(from), camera.world_to_screen(to));
             ctx.ui.line(from, to, CREAM, 3.0);
             ctx.ui.circle(to, 5.0, CREAM);
         }
     }
 
     /// A seat's place, name and lives, in the side columns: players one and three on the left.
-    fn draw_card(&self, ctx: &mut GameContext, rules: &Arena, seat: usize) {
-        let left = if stands_left(seat) { 4.0 } else { ctx.window_size.x - COLUMN_WIDTH + 4.0 };
-        let top = ctx.window_size.y / 2.0 + if seat < 2 { -CARD_HEIGHT - 12.0 } else { 12.0 };
+    fn draw_card(&self, ctx: &mut GameContext, view: Rect, rules: &Arena, seat: usize) {
+        let left = if stands_left(seat) { view.x + 4.0 } else { view.right() - COLUMN_WIDTH + 4.0 };
+        let top = view.center().y + if seat < 2 { -CARD_HEIGHT - 12.0 } else { 12.0 };
         let card = Rect::new(left, top, COLUMN_WIDTH - 8.0, CARD_HEIGHT);
         let alive = rules.is_alive(seat);
         let color = seat_color(player(seat));
@@ -195,14 +192,14 @@ impl PongGame {
 
     /// Numbers stay in the game's own font: Pirate's draws a 1 as a tick.
     fn plain_label(&self, ctx: &mut GameContext, text: &str, bounds: Rect, color: Color, size: f32) {
-        match self.score_font {
+        match self.player_font.handle() {
             Some(font) => ctx.ui.label_in_bounds_with_font(text, bounds, TextAlign::Center, color, font, size),
             None => ctx.ui.label_in_bounds_styled(text, bounds, TextAlign::Center, color, size, 0.0),
         }
     }
 
     fn draw_opening(&self, ctx: &mut GameContext) {
-        let center = ctx.window_size / 2.0;
+        let center = ctx.game_ui_bounds().center();
         let panel = Rect::new(center.x - 205.0, center.y - 160.0, 410.0, 122.0);
         ctx.ui.rect_rounded(panel, PANEL, 12.0);
         for (index, (key, size)) in [("arena.rule", 22.0), ("arena.lives", 16.0), ("arena.slide", 15.0), ("arena.grip", 15.0)].into_iter().enumerate() {
@@ -227,7 +224,7 @@ impl PongGame {
         };
         let hint = ctx.strings.tr(ctx.touch.wording("over.hint", "touch.over_hint")).to_string();
         let style = self.menu_style();
-        let panel = MenuPanel::new(&title, ctx.window_size / 2.0, 340.0, 1).scaled(ctx.touch.menu_scale());
+        let panel = MenuPanel::new(&title, ctx.game_ui_bounds().center(), 340.0, 1).scaled(ctx.touch.menu_scale());
         let y = panel.begin(ctx.ui, &style);
         panel.line(ctx.ui, y, &again, &style);
         panel.hint(ctx.ui, &hint, &style);

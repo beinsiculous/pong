@@ -2,27 +2,46 @@
   "name": "glass_chord",
   "sample_rate": 32000,
   "seed": 4102,
-  "gain": 0.3,
+  "gain": 0.22,
   "duration_seconds": 0.8,
   "pitch_tracking": true,
+  "envelope": {
+    "attack_seconds": 0.002,
+    "decay_seconds": 0.24,
+    "sustain_level": 0.08,
+    "release_seconds": 0.04
+  },
+  "oscillator_mode": "mix",
   "oscillators": [
     {
       "waveform": "triangle",
       "start_frequency_hz": 440.0,
       "end_frequency_hz": 440.0,
-      "amplitude": 1.0
+      "amplitude": 0.72,
+      "detune_cents": 0.0
     },
     {
-      "waveform": "sine",
-      "start_frequency_hz": 1760.0,
-      "end_frequency_hz": 1760.0,
-      "amplitude": 0.35
+      "waveform": "pulse30",
+      "start_frequency_hz": 440.0,
+      "end_frequency_hz": 440.0,
+      "amplitude": 0.36,
+      "detune_cents": -5.0
+    },
+    {
+      "waveform": "sine3",
+      "start_frequency_hz": 440.0,
+      "end_frequency_hz": 440.0,
+      "amplitude": 0.32,
+      "detune_cents": 5.0
     }
   ],
-  "envelope": {
-    "attack_seconds": 0.002,
-    "decay_seconds": 0.32,
-    "sustain_level": 0.0,
-    "release_seconds": 0.04
+  "filter": {
+    "mode": "low_pass",
+    "cutoff_hz": 2500.0,
+    "envelope_amount": 1.0,
+    "resonance": 0.22,
+    "stages": 4,
+    "key_tracking": true,
+    "key_tracking_ratio": 0.5
   }
 }

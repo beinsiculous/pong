@@ -178,3 +178,20 @@ fn a_guests_win_stays_theirs_after_they_leave() {
     harness.steps((PARTY_SEAT_GRACE_SECONDS / FRAME) as usize + 5, FRAME);
     assert!(harness.draws_text("PLAYER 2 WINS!"));
 }
+
+/// The outfits are for the one- and two-player modes: the pause menu has no row for them here, so
+/// its second row is Settings.
+#[test]
+fn a_pause_offers_no_outfits_and_everyone_keeps_the_plain_art() {
+    let mut harness = in_a_match(&[1]);
+    let tongs = harness.game().arena.playing.as_ref().expect("a match is on").cast.tongs;
+    let plain = harness.game().sheets.plain_tongs.each_ref().map(|sheet| sheet.texture.id);
+    assert_ne!(plain[0], plain[1]);
+    let worn = tongs.map(|tong| harness.world().get::<Sprite>(tong).expect("a tong is drawn").texture_handle);
+    assert_eq!(worn, [plain[0], plain[1], plain[0], plain[1]]);
+    harness.tap(KeyCode::Escape);
+    harness.tap(KeyCode::ArrowDown);
+    harness.tap(KeyCode::Enter);
+    assert!(harness.game().pause.settings_open());
+    assert!(!harness.game().wardrobe.as_ref().expect("the outfits load").is_open());
+}

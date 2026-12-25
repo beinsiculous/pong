@@ -290,8 +290,8 @@
             36
           ],
           "root": 36,
-          "release_seconds": 0.04,
-          "longest_note_seconds": 0.24
+          "release_seconds": 0.12,
+          "longest_note_seconds": 0.12
         },
         {
           "wav": "rendered/snare_38.wav",
@@ -300,8 +300,8 @@
             38
           ],
           "root": 38,
-          "release_seconds": 0.04,
-          "longest_note_seconds": 0.24
+          "release_seconds": 0.08,
+          "longest_note_seconds": 0.1
         },
         {
           "wav": "rendered/hat_42.wav",
@@ -310,8 +310,8 @@
             42
           ],
           "root": 42,
-          "release_seconds": 0.04,
-          "longest_note_seconds": 0.24
+          "release_seconds": 0.05,
+          "longest_note_seconds": 0.06
         }
       ]
     },

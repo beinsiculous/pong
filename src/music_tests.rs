@@ -141,7 +141,9 @@ fn drawn_at(harness: &GameHarness<PongGame>, label: &str) -> Vec2 {
         .ui_commands()
         .iter()
         .find_map(|command| match command {
-            DrawCommand::Text { data, .. } if data.text.contains(label) => Some(data.position + Vec2::new(4.0, data.height / 2.0)),
+            DrawCommand::Text { data, .. } if data.text.contains(label) => {
+                data.glyph_bounds().map(|bounds| bounds.center())
+            }
             _ => None,
         })
         .unwrap_or_else(|| panic!("'{label}' was drawn"))

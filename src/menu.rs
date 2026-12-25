@@ -14,6 +14,7 @@ pub(crate) enum TitleItem {
     TwoPlayer,
     Arena,
     Achievements,
+    Players,
     Settings,
     Language,
     Exit,
@@ -25,6 +26,7 @@ pub(crate) const TITLE_ITEMS: &[TitleItem] = &[
     TitleItem::TwoPlayer,
     TitleItem::Arena,
     TitleItem::Achievements,
+    TitleItem::Players,
     TitleItem::Settings,
     TitleItem::Language,
     TitleItem::Exit,
@@ -34,6 +36,7 @@ pub(crate) const TITLE_ITEMS: &[TitleItem] = &[
     TitleItem::SinglePlayer,
     TitleItem::TwoPlayer,
     TitleItem::Arena,
+    TitleItem::Players,
     TitleItem::Settings,
     TitleItem::Language,
     TitleItem::Exit,
@@ -144,6 +147,10 @@ impl PongGame {
                     self.achievements_scroll = 0.0;
                     self.state = GameState::Achievements;
                 }
+                TitleItem::Players if local_confirm => {
+                    self.open_players(ctx, engine_core::players_menu::Entry::Title);
+                }
+                TitleItem::Players => {}
                 TitleItem::Settings if local_confirm => {
                     self.settings_menu.open();
                     // From this frame on, so the editor's own shortcuts never act behind it.

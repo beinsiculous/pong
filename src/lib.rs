@@ -27,6 +27,9 @@ mod spawning;
 #[cfg(test)]
 mod touch_tests;
 mod types;
+mod wardrobe;
+mod grips;
+mod player_labels;
 mod ui;
 
 #[cfg(target_arch = "wasm32")]
@@ -66,9 +69,7 @@ pub fn game_config(asset_base: &str) -> GameConfig {
         .with_default_bindings(controls::default_bindings())
 }
 
-/// Load one synced sheet by the path its spec names. Fail-loud: the sheets ship with
-/// the game, so a missing or malformed one is a broken build rather than a game that
-/// silently draws nothing.
+/// Required sheets must load at boot. The wardrobe handles missing optional grips.
 fn load_sheet(assets: &mut AssetManager, spec: &SheetSpec) -> SpriteSheet {
     assets
         .load_sprite_sheet(spec.path)
@@ -88,17 +89,20 @@ impl Game for PongGame {
         let font_path = std::path::Path::new(ctx.assets.base_path()).join("fonts/font.ttf");
         if let Ok(font) = ctx.ui.load_font_file(&font_path.to_string_lossy()) {
             ctx.ui.set_default_font(font);
-            self.score_font = Some(font);
+            self.player_font = engine_core::players_menu::names::PlayerFont::capture(ctx.ui);
         }
 
         let tex = ctx.assets.create_solid_color(1, 1, [255, 255, 255, 255]).unwrap();
         self.sheets.white = tex.id;
         self.title_art = TitleArt::load(ctx.assets, TITLE_ART);
 
-        // Every sheet's path, cell and measured anchor is in `constants.rs`'s sheets
-        // block; the PNG and its sidecar are the synced copies under `assets/sprites/`.
+        // The same sheet serves both seats because it contains both jaw facings.
         self.sheets.tong_left = load_sheet(ctx.assets, &TONG_LEFT);
-        self.sheets.tong_right = load_sheet(ctx.assets, &TONG_RIGHT);
+        self.sheets.tong_right = self.sheets.tong_left.clone();
+        // The second sheet is optional on the web, as every outfit is.
+        let second = ctx.assets.load_sprite_sheet(TONG_RIGHT.path).unwrap_or_else(|_| self.sheets.tong_left.clone());
+        self.sheets.plain_tongs = [self.sheets.tong_left.clone(), second];
+        self.wardrobe = Some(grips::load(ctx, &self.sheets.tong_left, "tong"));
         self.sheets.burger = load_sheet(ctx.assets, &BURGER);
         self.sheets.meatball = load_sheet(ctx.assets, &MEATBALL);
         self.sheets.grill_left = load_sheet(ctx.assets, &GRILL_LEFT);
@@ -148,6 +152,14 @@ impl Game for PongGame {
         self.frame_count = self.frame_count.wrapping_add(1);
         self.music.update(ctx);
 
+        if self.update_players(ctx) {
+            if self.pause.is_active() {
+                ctx.time_scale = self.pause.time_scale();
+                self.emit_collider_overlay(ctx);
+            }
+            self.draw_ui(ctx);
+            return;
+        }
         match self.state.clone() {
             GameState::TitleScreen { selection } => self.update_title_input(ctx, selection),
             GameState::DifficultySelect { selection } => self.update_difficulty_input(ctx, selection),

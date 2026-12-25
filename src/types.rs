@@ -378,6 +378,8 @@ pub(crate) struct Sheets {
     pub(crate) white: u32,
     pub(crate) tong_left: SpriteSheet,
     pub(crate) tong_right: SpriteSheet,
+    /// The two tongs as drawn, whatever the players wear: the arena's.
+    pub(crate) plain_tongs: [SpriteSheet; 2],
     pub(crate) meatball: SpriteSheet,
     pub(crate) burger: SpriteSheet,
     pub(crate) grill_left: SpriteSheet,
@@ -394,6 +396,7 @@ impl Default for Sheets {
             white: 0,
             tong_left: SpriteSheet::placeholder(),
             tong_right: SpriteSheet::placeholder(),
+            plain_tongs: std::array::from_fn(|_| SpriteSheet::placeholder()),
             meatball: SpriteSheet::placeholder(),
             burger: SpriteSheet::placeholder(),
             grill_left: SpriteSheet::placeholder(),
@@ -416,8 +419,6 @@ pub struct PongGame {
     pub(crate) score: Scoreboard,
     pub(crate) power_ups: PowerUpState,
     pub(crate) sheets: Sheets,
-    /// The font the score is drawn in, whatever the language.
-    pub(crate) score_font: Option<FontHandle>,
     pub(crate) frame_count: u32,
 
     /// Every detached effect entity — a collected pickup's puff, a scored ball's fire.
@@ -431,6 +432,8 @@ pub struct PongGame {
     pub(crate) debug_colliders: bool,
     /// Engine pause menu (Esc/Start toggles during a match), with the Settings menu in it.
     pub(crate) pause: PauseMenu,
+    pub(crate) player_font: engine_core::players_menu::names::PlayerFont,
+    pub(crate) wardrobe: Option<engine_core::players_menu::Wardrobe<SpriteSheet>>,
     /// The same Settings menu, opened from the title screen.
     pub(crate) settings_menu: SettingsMenu,
     /// The title screen's art, loaded in `init`; `None` when it did not load, and the
@@ -464,11 +467,12 @@ impl Default for PongGame {
             score: Scoreboard::default(),
             power_ups: PowerUpState::default(),
             sheets: Sheets::default(),
-            score_font: None,
             frame_count: 0,
             transient_visuals: Vec::new(),
             debug_colliders: false,
-            pause: PauseMenu::with_settings(crate::menu::settings_descriptor()),
+            pause: PauseMenu::with_settings(crate::menu::settings_descriptor()).with_players(),
+            wardrobe: None,
+            player_font: Default::default(),
             settings_menu: SettingsMenu::new(crate::menu::settings_descriptor()),
             title_art: None,
             achievements_scroll: 0.0,
