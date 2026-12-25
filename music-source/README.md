@@ -10,13 +10,20 @@ Map identifiers `trumpet` and `timpani` now name metallic contact and low goal s
 
 `countertop.evil` is editable in MIDI Evil. `compose.py` is its deterministic original
 composition recipe; rerunning it intentionally replaces manual project/patch edits.
-Nine original patches live in `patches/`: clipped resonant bass, square lead, glass
-chord, harmonic contact, low goal, swept kick, filtered snare high-passed hats and a quiet 35 ms triangle movement tick.
+Six original synth patches live in `patches/` (plus built-in drum-kit instruments
+for kick, snare, and hat): `nano-303`-style waveshaped saw bass (`rubber_bass`),
+single-slave hard-sync `wah-sync` lead (`neon_lead`), detuned `triangle`/`pulse30`/`sine3`
+chord (`glass_chord`), `seventies-sci-fi` `Ring2` (`FmCrystal` x `Pulse30`) contact
+with waveshaper drive (`contact`), hard-sync `nasty` sub-drop goal punch (`goal`),
+`maxwell` `Reactor Kick` / `Lab Snare`, `chiptune` `HH-CL 8b`, and a quiet
+`triangle`/`fm_crystal` movement tick (`movement`).
 `render.json` pins isolated notes, velocity 127, rate 32000 Hz, master gain 0.8 and
 seed base 4100 (patch index added). `bank.json` pins one exact-key zone per used note,
-with no resampling or loops. Finite sample gates are 480 ticks plus renderer tails;
+with no resampling or loops. Pitched finite sample gates are 480 ticks plus renderer tails;
 longest authored note is 180 ticks (0.1758 seconds), below the declared 0.24-second
-budget plus 40 ms release. No source is truncated to fit the bank.
+budget plus 40 ms release. Percussion zones match each kit pad's natural one-shot
+length (`0.12/0.12`, `0.10/0.08`, `0.06/0.05`). No source is truncated to fit the bank.
+Final bank size: `975,536` bytes (`ai_tong.sf2`, `< 4 MiB`), `9,574` bytes (`ai_tong.mid`).
 
 The engine uses three triggered slots and one layer per note, with five peak background
 voices. Dense auditions exercise 20 contacts/second; 70-tick contact gates plus 40 ms
@@ -83,13 +90,16 @@ audio revision. Missing history fails explicitly rather than skipping the compar
 
 ## Movement and explicit feedback demonstrations
 
-`movement` is a separate named track/part on program 57, a triangle with gain 0.16,
-35 ms decay, 40 ms release and 40-tick notes at velocity 72. It quotes D/F/A/C;
-its cursor never advances `refrain`. Contact remains program 56 (harmonic sine,
-75 ms decay); goal remains program 47 (low triangle, 140 ms decay). The approved
-backing and previous cue notes are unchanged; contact and goal patch gains are raised as below. The native `install_movement`
-example depends on editor only for development; its idempotent SongDocument
-apply/save operation adds the part, instrument and binding and owns fingerprinting.
+`movement` is a separate named track/part on program 57, a `triangle`/`fm_crystal`
+blend with gain 0.32, 36 ms decay, 40 ms release and 40-tick notes at velocity 72.
+It quotes D/F/A/C; its cursor never advances `refrain`. Contact remains program 56
+(`Ring2` `FmCrystal` x `Pulse30` with waveshaper drive, gain 0.85, 85 ms decay);
+goal remains program 47 (single-slave hard-sync `Square` at 110 Hz with waveshaper
+drive, gain 0.88, 160 ms decay). The approved backing and previous cue notes are
+unchanged; contact and goal patch gains are raised as below. The native
+`install_movement` example depends on editor only for development; its idempotent
+SongDocument apply/save operation adds the part, instrument and binding and owns
+fingerprinting.
 
 The dense recipe adds two movement sources every 300 ms to the contact bursts.
 At the gameplay ceiling (two sources / 180 ms), 39.1 ms gates plus 40 ms releases
@@ -106,8 +116,8 @@ the distinct envelopes/registers, and carry separate peak/RMS logs. Historical
 assets are extracted into a fresh temporary directory on every invocation;
 NUL-delimited git paths are decoded with os.fsdecode and Git errors remain visible.
 
-Contact and scoring gains are deliberately above the first audition (0.68/1.0
-patch gain), without raising the backing. Movement remains gain 0.16 and short.
+Contact and scoring gains (0.85/0.88 patch gain with waveshaper drive) sit clearly
+above the backing; movement stays quiet and short (0.32 patch gain, 36 ms decay).
 
 The first install command migrates the old bank paths and provenance; the second adds
 movement. Run both when starting from a pre-Countertop sidecar. For a separately saved
