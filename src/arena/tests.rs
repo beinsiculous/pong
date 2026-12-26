@@ -274,29 +274,42 @@ fn a_pause_offers_no_outfits_and_everyone_keeps_the_plain_art() {
 }
 
 #[cfg(feature = "editor")]
-#[test]
-fn stop_in_the_editor_puts_the_arena_away_and_the_next_play_starts_afresh() {
-    use editor_integration::EditorGame;
+type InEditor = GameHarness<editor_integration::EditorGame<PongGame>>;
 
+/// The game in the real editor, not yet playing. Each test names its own preferences file.
+#[cfg(feature = "editor")]
+fn in_the_editor(test: &str) -> InEditor {
     let config = crate::game_config(&format!("{}/assets", env!("CARGO_MANIFEST_DIR")));
-    let prefs = std::env::temp_dir().join("insiculous_pong_editor_stop_arena_test.json");
-    let editor = EditorGame::new(PongGame::default()).with_prefs_path(prefs);
+    let prefs = std::env::temp_dir().join(format!("insiculous_pong_editor_{test}_test.json"));
+    let editor = editor_integration::EditorGame::new(PongGame::default()).with_prefs_path(prefs);
     let mut harness = GameHarness::new(editor, config);
     harness.step(FRAME, &[]);
+    harness
+}
 
+/// Press Play and start a match of four: two at the keyboard, two on phones.
+#[cfg(feature = "editor")]
+fn play_a_match_of_four(harness: &mut InEditor) {
+    harness.tap(KeyCode::F5);
+    harness.steps(2, FRAME);
+    for _ in 0..title_index(TitleItem::Arena) {
+        harness.tap(KeyCode::ArrowDown);
+    }
+    harness.tap(KeyCode::Enter);
+    harness.tap(KeyCode::Enter);
+    harness.step(FRAME, &[guests(&[2, 3])]);
+    harness.tap(KeyCode::KeyJ);
+    assert_eq!(harness.game().inner().arena.seats.count(), 4, "the partner joined");
+    harness.tap(KeyCode::Enter);
+    assert_eq!(harness.game().inner().state, GameState::Arena);
+}
+
+#[cfg(feature = "editor")]
+#[test]
+fn stop_in_the_editor_puts_the_arena_away_and_the_next_play_starts_afresh() {
+    let mut harness = in_the_editor("stop_arena");
     for cycle in 1..=2 {
-        harness.tap(KeyCode::F5);
-        harness.steps(2, FRAME);
-        for _ in 0..title_index(TitleItem::Arena) {
-            harness.tap(KeyCode::ArrowDown);
-        }
-        harness.tap(KeyCode::Enter);
-        harness.tap(KeyCode::Enter);
-        harness.step(FRAME, &[guests(&[2, 3])]);
-        harness.tap(KeyCode::KeyJ);
-        assert_eq!(harness.game().inner().arena.seats.count(), 4, "cycle {cycle}: the partner joined");
-        harness.tap(KeyCode::Enter);
-        assert_eq!(harness.game().inner().state, GameState::Arena, "cycle {cycle}");
+        play_a_match_of_four(&mut harness);
 
         let modifiers = [KeyCode::ControlLeft, KeyCode::ShiftLeft];
         harness.step(FRAME, &modifiers.map(InputEvent::KeyPressed));
@@ -306,4 +319,40 @@ fn stop_in_the_editor_puts_the_arena_away_and_the_next_play_starts_afresh() {
         assert_eq!(harness.game().inner().state, GameState::TitleScreen { selection: 0 }, "cycle {cycle}");
         assert!(harness.game().inner().arena.playing.is_none(), "cycle {cycle}: the match is gone");
     }
+}
+
+#[cfg(feature = "editor")]
+#[test]
+fn a_badge_stays_with_its_tong_when_the_editors_camera_pans_and_zooms() {
+    use engine_core::test_support::DrawCommand;
+
+    let labels = |harness: &InEditor| -> Vec<Vec2> {
+        harness.ui_commands().iter().filter_map(|command| match command {
+            DrawCommand::Text { data, .. } if data.text == "P2" => data.glyph_bounds().map(|bounds| bounds.center()),
+            _ => None,
+        }).collect()
+    };
+    // Every grill's label is drawn first; the badge behind the tong follows, and then its card.
+    let badge = |harness: &InEditor| labels(harness)[1];
+    let mut harness = in_the_editor("badge");
+    harness.set_window_size(Vec2::new(1600.0, 1000.0));
+    play_a_match_of_four(&mut harness);
+
+    // Everyone stands still before the off, so only the editor's camera moves a badge here.
+    let pointer = Vec2::new(800.0, 450.0);
+    let drag = Vec2::new(60.0, -35.0);
+    let before = badge(&harness);
+    harness.step(FRAME, &[InputEvent::MouseMoved(pointer.x, pointer.y), InputEvent::MouseButtonPressed(MouseButton::Middle)]);
+    let dragged = pointer + drag;
+    harness.step(FRAME, &[InputEvent::MouseMoved(dragged.x, dragged.y)]);
+    harness.step(FRAME, &[InputEvent::MouseButtonReleased(MouseButton::Middle)]);
+    let panned = badge(&harness);
+    assert!(panned.distance(before + drag) < 2.0, "the badge went from {before} to {panned}, not by {drag}");
+
+    harness.step(FRAME, &[InputEvent::MouseWheelScrolled(1.0)]);
+    // The zoom eases in, and is done long before the off.
+    harness.steps(60, FRAME);
+    let zoomed = badge(&harness);
+    let expected = dragged + (panned - dragged) * 1.1;
+    assert!(zoomed.distance(expected) < 2.0, "the badge went from {panned} to {zoomed}, not to {expected}");
 }
