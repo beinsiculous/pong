@@ -407,7 +407,7 @@ fn the_score_keeps_its_plain_digits_in_every_language() {
     harness.context(|_, ctx| ctx.strings.set_locale("pirate"));
     harness.tap(KeyCode::F12);
     assert_eq!(harness.font_of("CAP'N 1   0 : 0   CAP'N 2"), Some(english));
-    assert_ne!(harness.font_of("Haul the patty to yer grill!").expect("the help"), english, "Pirate has a font of its own");
+    assert_ne!(harness.font_of("Haul the patty to yer rival's grill!").expect("the help"), english, "Pirate has a font of its own");
 }
 
 mod wardrobe;

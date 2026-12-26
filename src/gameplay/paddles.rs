@@ -43,24 +43,39 @@ impl PongGame {
         })
     }
 
+    fn cpu_pace(&self) -> f32 {
+        self.settings.difficulty.ai_speed() / PADDLE_SPEED
+    }
+
     fn cpu(&self, world: &World, position: Vec2) -> Command {
         let carrying = self.tongs.right.held.is_some();
+        let hesitates = self.tongs.right.hesitation > 0.0;
+        if hesitates && !carrying {
+            return Command::default();
+        }
         let target = if carrying {
-            Vec2::new(GOAL_SENSOR_X, 0.0)
+            Vec2::new(-GOAL_SENSOR_X, 0.0)
         } else {
-            let Some(target) = self
+            let Some((ball, target)) = self
                 .balls
                 .all()
                 .into_iter()
-                .filter_map(|ball| entity_position(world, ball))
+                .filter_map(|ball| Some((ball, entity_position(world, ball)?)))
                 .min_by(|first, second| {
                     first
+                        .1
                         .distance_squared(position)
-                        .total_cmp(&second.distance_squared(position))
+                        .total_cmp(&second.1.distance_squared(position))
                 })
             else {
                 return Command::default();
             };
+            // A carried patty is knocked loose, never snatched: the computer's timing is perfect,
+            // and a steal the moment the grace ends would leave a person nothing to answer.
+            if self.tongs.left.held == Some(ball) {
+                let charge = (self.tongs.left.target - position).normalize_or(Vec2::NEG_X);
+                return Command { movement: charge * self.cpu_pace(), aim: charge, ..Command::default() };
+            }
             target
         };
         let offset = target - position;
@@ -70,7 +85,6 @@ impl PongGame {
             distance > CPU_SHOT_DISTANCE
         } else {
             (GRIP_REACH - GRIP_RADIUS..GRIP_REACH + GRIP_RADIUS).contains(&distance)
-                && self.tongs.left.protection <= 0.0
         };
         let movement = if !carrying && distance < GRIP_REACH {
             if aim == Vec2::ZERO {
@@ -81,8 +95,11 @@ impl PongGame {
         } else {
             aim
         };
+        if carrying && !approach && hesitates {
+            return Command { aim, down: true, ..Command::default() };
+        }
         Command {
-            movement: movement * self.settings.difficulty.ai_speed() / PADDLE_SPEED,
+            movement: movement * self.cpu_pace(),
             aim,
             down: approach,
             pressed: approach,
@@ -98,7 +115,13 @@ impl PongGame {
             let body = entity_position(ctx.world, tong).unwrap_or_default();
             let cpu = self.is_cpu_tong(side);
             let input = if cpu {
-                self.cpu(ctx.world, body)
+                let command = self.cpu(ctx.world, body);
+                let control = self.tongs.get_mut(side);
+                // The aim it takes before a throw starts only once it stands still in range.
+                if control.held.is_none() || command.movement == Vec2::ZERO {
+                    control.hesitation = (control.hesitation - ctx.delta_time).max(0.0);
+                }
+                command
             } else {
                 human(ctx, [PlayerId::P1, PlayerId::P2][index])
             };
@@ -116,8 +139,10 @@ impl PongGame {
             } else {
                 PADDLE_SPEED
             };
+            control.stunned = (control.stunned - ctx.delta_time).max(0.0);
+            let travel = if control.stunned > 0.0 { control.recoil } else { input.movement * speed };
             let limit = Vec2::new(COURT_HALF_W - PADDLE_H / 2.0, PADDLE_MAX_Y);
-            control.target = (start + input.movement * speed * ctx.delta_time).clamp(-limit, limit);
+            control.target = (start + travel * ctx.delta_time).clamp(-limit, limit);
             control.observed = body;
             if ctx.delta_time > 0.0 {
                 velocities[index] = (control.target - start) / ctx.delta_time;
@@ -131,7 +156,9 @@ impl PongGame {
                 control.blocked = false;
             }
             let previous = control.closed;
-            control.closed = if !cpu && jaws_toggle {
+            control.closed = if control.stunned > 0.0 {
+                false
+            } else if !cpu && jaws_toggle {
                 previous ^ input.pressed
             } else {
                 input.down && !control.blocked
@@ -153,6 +180,7 @@ impl PongGame {
             }
         }
         self.update_grips(ctx, grabs);
+        self.knock_patties_loose(ctx);
         velocities
     }
 }

@@ -1,6 +1,7 @@
 //! Resolve both fresh closes against the same snapshot before moving any patty.
 use super::entity_position;
 use crate::constants::*;
+use crate::knock::{knock_direction, recoil, TongBody, KNOCK_STUN_SECONDS};
 use crate::types::*;
 use engine_core::prelude::*;
 
@@ -17,7 +18,8 @@ impl PongGame {
             let control = self.tongs.get(side);
             let opponent = self.tongs.get(side.opposite());
             for &ball in &balls {
-                if opponent.held == Some(ball) && opponent.protection > 0.0 {
+                // The computer never steals, not even by reaching for another patty beside it.
+                if opponent.held == Some(ball) && (opponent.protection > 0.0 || self.is_cpu_tong(side)) {
                     continue;
                 }
                 let Some(position) = entity_position(ctx.world, ball) else {
@@ -56,6 +58,7 @@ impl PongGame {
             self.balls.before_boost.remove(&ball);
             control.held = Some(ball);
             control.protection = STEAL_GRACE;
+            control.hesitation = self.settings.difficulty.reaction_seconds();
             contacts.push((ball, side));
         }
         for side in SIDES {
@@ -75,11 +78,59 @@ impl PongGame {
             if !closed {
                 let speed = self.shot_speed(ball);
                 self.physics.set_velocity(ball, aim * speed, 0.0);
-                self.tongs.get_mut(side).held = None;
-                self.tongs.get_mut(side).protection = 0.0;
+                let hesitation = self.settings.difficulty.reaction_seconds();
+                let control = self.tongs.get_mut(side);
+                control.held = None;
+                control.protection = 0.0;
+                // Or the computer would catch its own throw while it is still in reach.
+                control.hesitation = hesitation;
                 contacts.push((ball, side));
             }
         }
         self.spawn_paddle_hit_visuals(ctx, &contacts);
+    }
+
+    /// Two tongs that run into each other jolt open, and a patty either one carried flies back up
+    /// the court like a Pong ball. A fresh grip keeps its patty for the same grace a steal waits.
+    pub(super) fn knock_patties_loose(&mut self, ctx: &mut GameContext) {
+        let [left, right] = SIDES.map(|side| {
+            let control = self.tongs.get(side);
+            TongBody { position: control.target, aim: control.aim, closed: control.closed }
+        });
+        if !left.touches(right) {
+            return;
+        }
+        let mut knocked = Vec::new();
+        for (side, rammer, toward) in [(Side::Left, right, Vec2::X), (Side::Right, left, Vec2::NEG_X)] {
+            let control = self.tongs.get(side);
+            let Some(ball) = control.held.filter(|_| control.protection <= 0.0) else { continue };
+            let Some(position) = entity_position(ctx.world, ball) else { continue };
+            let even = self.frame_count.is_multiple_of(2);
+            let speed = self.boosted_speed(ball, BALL_INITIAL_SPEED);
+            if let Some(collider) = ctx.world.get_mut::<Collider>(ball) {
+                collider.is_sensor = false;
+            }
+            self.physics.set_velocity(ball, knock_direction(position, rammer.position, toward, even) * speed, 0.0);
+            self.tongs.get_mut(side).held = None;
+            knocked.push((ball, side.opposite()));
+        }
+        if knocked.is_empty() {
+            return;
+        }
+        for (side, own, other) in [(Side::Left, left, right), (Side::Right, right, left)] {
+            let control = self.tongs.get_mut(side);
+            // With two patties in play the other tong may still be inside its own grace.
+            if control.held.is_some() {
+                continue;
+            }
+            control.closed = false;
+            control.blocked = true;
+            control.stunned = KNOCK_STUN_SECONDS;
+            control.recoil = recoil(own.position, other.position, own.aim);
+            if let Some(collider) = self.playfield.paddle(side).and_then(|tong| ctx.world.get_mut::<Collider>(tong)) {
+                collider.is_sensor = true;
+            }
+        }
+        self.spawn_paddle_hit_visuals(ctx, &knocked);
     }
 }

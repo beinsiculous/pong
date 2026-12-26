@@ -1,90 +1,125 @@
-//! The arena's rules, with no engine in them: four counters, a bat on each, and patties that cost
-//! whoever lets one past a life.
+//! The arena's rules, with no engine in them: four tongs loose on a square court, the patties they
+//! fight over, and the grills that turn a patty into a point.
 //!
-//! Everything is worked out in a seat's own terms: `outward` is how far something is from the
-//! middle toward that seat's counter, `along` is where it is on it. One set of rules then
-//! serves all four sides, so no side can be favored by its own copy.
+//! A grill belongs to a player or a team, and stands across the court from where its owner starts,
+//! so nobody scores by grabbing the patty and turning around. Whoever puts the patty on a grill,
+//! its owner gets the point.
 
-use engine_core::prelude::{hash_f32, hash_u32, ChaosMode};
+use engine_core::prelude::{hash_u32, ChaosMode};
 use glam::Vec2;
 
+use crate::constants::{BALL_RADIUS, GRATE_HEIGHT, GRIP_REACH, PADDLE_H, PADDLE_W, STEAL_GRACE};
+use crate::knock::{knock_direction, nearest_on_line, recoil, TongBody, KNOCK_STUN_SECONDS};
+
 pub(crate) const SEAT_COUNT: usize = 4;
-pub(crate) const ARENA_LIVES: u32 = 5;
+/// The points that win, for a player or for a team.
+pub(crate) const ARENA_POINTS: u32 = crate::constants::WIN_SCORE;
 
-/// The court is a square this far from its middle to each counter.
+/// The court is a square this far from its middle to each rail.
 pub(crate) const ARENA_HALF: f32 = 280.0;
-/// The square posts that fill the corners, so that no patty is ever two seats' business.
-pub(crate) const CORNER_SIZE: f32 = 70.0;
-/// Where a counter's opening ends and the corner post begins.
-pub(crate) const OPENING_HALF: f32 = ARENA_HALF - CORNER_SIZE;
-/// How far a sealed counter's rail stands into the court.
-pub(crate) const RAIL_DEPTH: f32 = 16.0;
+/// How far from the middle a grill's grate begins; it runs to the rail behind it.
+pub(crate) const GRATE_DISTANCE: f32 = 212.0;
+pub(crate) const GRATE_HALF_WIDTH: f32 = GRATE_HEIGHT / 2.0;
+/// How far from the middle a tong starts.
+const START_DISTANCE: f32 = 160.0;
+const TONG_LIMIT: f32 = ARENA_HALF - PADDLE_H / 2.0;
+const PATTY_LIMIT: f32 = ARENA_HALF - BALL_RADIUS;
 
-/// The tong's art against its two-player size: a longer reach over a picture that arrives late.
-pub(crate) const BAT_SCALE: f32 = 1.5;
-pub(crate) const BAT_HALF_LENGTH: f32 = crate::constants::PADDLE_H * BAT_SCALE / 2.0;
-const BAT_HALF_THICKNESS: f32 = crate::constants::PADDLE_W * BAT_SCALE / 2.0;
-/// How far from the middle a bat's center line runs.
-pub(crate) const BAT_DISTANCE: f32 = 250.0;
-pub(crate) const BAT_TRAVEL: f32 = OPENING_HALF - BAT_HALF_LENGTH;
-const BAT_SPEED: f32 = 430.0;
-const PATTY_RADIUS: f32 = crate::constants::BALL_RADIUS;
-/// A patty in a bat's hold, or just off it, sits here.
-const CONTACT_DISTANCE: f32 = BAT_DISTANCE - BAT_HALF_THICKNESS - PATTY_RADIUS;
-/// The steepest a bat's end sends a patty, from straight across.
-const MAX_BOUNCE_ANGLE: f32 = 1.05;
+const TONG_SPEED: f32 = 380.0;
+const CARRY_SPEED: f32 = 0.68;
+/// More forgiving than the two-player grip: a phone's press lands on a picture that arrives late.
+const GRIP_RADIUS: f32 = 34.0;
+/// How long after a press a patty that comes within reach is still caught.
+const SNAP_SECONDS: f32 = 0.25;
 
-const SERVE_SPEED: f32 = 250.0;
-const SERVE_SPREAD: f32 = 0.35;
 /// The wait before a match's first serve: long enough to read the rule.
 pub(crate) const OPENING_SECONDS: f32 = 4.0;
 const SERVE_SECONDS: f32 = 1.0;
 /// How much later the second patty is served, so the two never leave the middle as one.
 const SECOND_PATTY_SECONDS: f32 = 1.5;
-/// Serves gain this share of their speed every minute, so a long match gets harder for all.
-const SERVE_SPEED_PER_MINUTE: f32 = 0.35;
+/// A loose patty's speed, served or knocked: slow enough to run down.
+const RALLY_SPEED: f32 = 250.0;
+/// Serves leave between these angles from straight at a side: at a corner, never at a grill.
+const SERVE_ANGLES: [f32; 2] = [0.6, 0.95];
+const THROW_SPEED: f32 = 520.0;
 const HIT_SPEED_UP: f32 = 1.05;
 const MAX_PATTY_SPEED: f32 = 560.0;
-const INSANE_HIT_SPEED_UP: f32 = 1.14;
-const INSANE_MAX_PATTY_SPEED: f32 = 700.0;
-
-/// How long after a press a patty that arrives is still caught.
-const SNAP_SECONDS: f32 = 0.25;
-/// The jaws rest this long after closing on nothing, so holding on to the button is not a plan.
-const SNAP_REST_SECONDS: f32 = 0.35;
-/// A held patty throws itself after this, so nobody can hold up the match.
-const HOLD_SECONDS: f32 = 1.5;
-const CARRY_SPEED: f32 = 0.6;
-const THROW_SPEED_UP: f32 = 1.2;
-const THROW_ANGLE: f32 = 0.95;
+/// How much faster every patty goes in the Insane modes.
+const INSANE_PACE: f32 = 1.4;
 
 /// A patty nobody has touched for this long is taken back and served again.
 pub(crate) const IDLE_PATTY_SECONDS: f32 = 12.0;
-/// The least share of its speed a rail or a post leaves a patty along each axis, so it can
-/// never bounce between two rails for good.
+/// The least share of its speed a rail leaves a patty along each axis, so it can never bounce
+/// between two rails for good.
 const LEAST_CROSS_SHARE: f32 = 0.25;
 /// Collisions are looked for at least this often along a patty's path.
 const LONGEST_STEP: f32 = 6.0;
 
-const CPU_SPEED: f32 = 0.55;
-/// How far off its mark the computer aims at most: past the bat's end, so it does miss.
-const CPU_AIM_ERROR: f32 = BAT_HALF_LENGTH * 1.3;
-const CPU_DEAD_ZONE: f32 = 6.0;
+const CPU_SPEED: f32 = 0.6;
+/// From this close to its grill the computer throws.
+const CPU_THROW_DISTANCE: f32 = 150.0;
+/// From this close it throws rather than be run into.
+const CPU_ALARM_DISTANCE: f32 = 100.0;
+/// How far off its mark the computer throws at most, as an angle: enough to miss the grate.
+const CPU_AIM_ERROR: f32 = 0.45;
+/// The fastest patty the computer can catch: a serve or a knock, but not a throw.
+const CPU_CATCH_SPEED: f32 = 400.0;
+/// How far ahead of a loose patty the computer runs.
+const CPU_LEAD_SECONDS: f32 = 0.25;
+/// Where a computer that is not chasing stands guard: this far from the middle, and this much
+/// toward where it started, which spreads the guards without favoring a seat.
+const CPU_GUARD_DISTANCE: f32 = 140.0;
+const CPU_GUARD_SPACING: f32 = 45.0;
 
-/// The way out through a seat's counter: left, right, top, bottom, which is players one to four.
+/// The way out through each side: left, right, top, bottom, where players one to four start.
 pub(crate) const OUTWARD: [Vec2; SEAT_COUNT] = [Vec2::NEG_X, Vec2::X, Vec2::Y, Vec2::NEG_Y];
 
-/// The way along a seat's counter: up for the two sides, right for the top and bottom.
-pub(crate) fn along(seat: usize) -> Vec2 {
-    if seat < 2 { Vec2::Y } else { Vec2::X }
+/// The way along a side: up for the left and right, right for the top and bottom.
+pub(crate) fn along(side: usize) -> Vec2 {
+    if side < 2 { Vec2::Y } else { Vec2::X }
+}
+
+/// Who plays whom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Format {
+    /// Everyone has a grill of their own.
+    FreeForAll,
+    /// Players one and three against two and four, with a grill for each pair.
+    Teams,
+}
+
+impl Format {
+    pub(crate) const ALL: [Format; 2] = [Format::FreeForAll, Format::Teams];
+
+    /// The side of the court `seat` scores on: the one facing its own, or its team's.
+    pub(crate) fn grill_side(self, seat: usize) -> usize {
+        match self {
+            Format::FreeForAll => seat ^ 1,
+            Format::Teams => team(seat) ^ 1,
+        }
+    }
+
+    pub(crate) fn are_allies(self, one: usize, other: usize) -> bool {
+        one == other || (self == Format::Teams && team(one) == team(other))
+    }
+
+    /// Everyone who scores when a patty lands on the grill at `side`. A side with nobody has none.
+    pub(crate) fn owners(self, side: usize) -> impl Iterator<Item = usize> {
+        (0..SEAT_COUNT).filter(move |&seat| self.grill_side(seat) == side)
+    }
+}
+
+/// The team a seat plays for in [`Format::Teams`]: zero or one.
+pub(crate) fn team(seat: usize) -> usize {
+    seat % 2
 }
 
 /// What a person asks of their tong this frame.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct SeatInput {
-    /// Where they steer, right and up positive.
+    /// Where they move, right and up positive.
     pub(crate) steer: Vec2,
-    /// Where they aim a held patty, when they have a second stick to do it with.
+    /// Where they point the tips; zero keeps the last aim.
     pub(crate) aim: Vec2,
     pub(crate) grip_pressed: bool,
     pub(crate) grip_held: bool,
@@ -93,29 +128,48 @@ pub(crate) struct SeatInput {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Jaws {
     Open,
-    /// Closing: a patty that arrives now is caught.
+    /// Just pressed: a patty that comes within reach now is caught.
     Snapping { left: f32 },
-    /// Closed on nothing, and useless for a moment.
-    Resting { left: f32 },
-    /// Holding a patty, for this long so far.
-    Holding { seconds: f32 },
+    /// Shut on nothing: it bats.
+    Shut,
+    Holding,
+    /// Jolted open by a knock, and sliding away from it.
+    Stunned { left: f32, recoil: Vec2 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Bat {
-    /// Where on its counter the bat stands, from the middle.
-    pub(crate) offset: f32,
-    pub(crate) lives: u32,
+pub(crate) struct Tong {
+    pub(crate) position: Vec2,
+    /// The way the tips point, one long.
+    pub(crate) aim: Vec2,
     pub(crate) jaws: Jaws,
-    /// Where a held patty would go: the angle from straight across, along the counter.
-    pub(crate) aim: f32,
+    pub(crate) points: u32,
+    /// Seconds left in which nobody can take or knock loose what it just gripped.
+    grace: f32,
+    /// How far wide the computer will throw what it holds, from -1 to 1: rolled at each grip.
+    wobble: f32,
+}
+
+impl Tong {
+    fn grip_point(&self) -> Vec2 {
+        self.position + self.aim * GRIP_REACH
+    }
+
+    fn body(&self) -> TongBody {
+        TongBody { position: self.position, aim: self.aim, closed: matches!(self.jaws, Jaws::Shut | Jaws::Holding) }
+    }
+
+    /// Whether the jaws are shut, or on their way.
+    pub(crate) fn is_gripping(&self) -> bool {
+        matches!(self.jaws, Jaws::Snapping { .. } | Jaws::Shut | Jaws::Holding)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum PattyState {
     /// Waiting in the middle.
     Serving { left: f32 },
-    Flying,
+    Loose,
     Held { seat: usize },
 }
 
@@ -124,13 +178,25 @@ pub(crate) struct Patty {
     pub(crate) position: Vec2,
     pub(crate) velocity: Vec2,
     pub(crate) state: PattyState,
-    pub(crate) last_touch: Option<usize>,
     idle_seconds: f32,
 }
 
 impl Patty {
     fn serving(left: f32) -> Self {
-        Self { position: Vec2::ZERO, velocity: Vec2::ZERO, state: PattyState::Serving { left }, last_touch: None, idle_seconds: 0.0 }
+        Self { position: Vec2::ZERO, velocity: Vec2::ZERO, state: PattyState::Serving { left }, idle_seconds: 0.0 }
+    }
+
+    fn holder(&self) -> Option<usize> {
+        match self.state {
+            PattyState::Held { seat } => Some(seat),
+            _ => None,
+        }
+    }
+
+    fn fly(&mut self, velocity: Vec2) {
+        self.velocity = velocity;
+        self.state = PattyState::Loose;
+        self.idle_seconds = 0.0;
     }
 }
 
@@ -140,41 +206,52 @@ pub(crate) enum ArenaEvent {
     Batted { seat: usize, position: Vec2 },
     Caught { seat: usize },
     Thrown { seat: usize, position: Vec2 },
-    /// `seat` let a patty past; `scorer` is another seat that touched it last.
-    LifeLost { seat: usize, scorer: Option<usize>, position: Vec2 },
-    Eliminated { seat: usize },
+    /// A collision with `by` shook the patty out of `seat`'s grip.
+    Knocked { seat: usize, by: usize, position: Vec2 },
+    /// A patty landed on the grill at `side`.
+    Scored { side: usize, position: Vec2 },
 }
 
 /// One match.
 #[derive(Debug, Clone)]
 pub(crate) struct Arena {
-    pub(crate) bats: [Bat; SEAT_COUNT],
+    pub(crate) tongs: [Tong; SEAT_COUNT],
     pub(crate) patties: Vec<Patty>,
-    /// Everyone who won, once the match is over: one, or all who went out together last.
+    pub(crate) format: Format,
+    /// The winner, or the winning pair, once the match is over.
     pub(crate) winners: Option<Vec<usize>>,
     chaos: ChaosMode,
     seconds: f32,
-    /// The seat the last serve went to; the next goes to the next one still in.
+    /// The side the last serve leaned toward; the next leans toward the next one.
     served: usize,
     dice: u32,
 }
 
 impl Arena {
-    /// A fresh match. `match_number` decides who is served first and every roll after it.
-    pub(crate) fn new(chaos: ChaosMode, match_number: u32) -> Self {
-        let bat = Bat { offset: 0.0, lives: ARENA_LIVES, jaws: Jaws::Open, aim: 0.0 };
+    /// A fresh match. `match_number` decides where the first serve goes and every roll after it.
+    pub(crate) fn new(chaos: ChaosMode, format: Format, match_number: u32) -> Self {
+        let tongs = OUTWARD.map(|outward| Tong {
+            position: outward * START_DISTANCE,
+            aim: -outward,
+            jaws: Jaws::Open,
+            points: 0,
+            grace: 0.0,
+            wobble: 0.0,
+        });
         let mut patties = vec![Patty::serving(OPENING_SECONDS)];
         if chaos.is_ridiculous() {
             patties.push(Patty::serving(OPENING_SECONDS + SECOND_PATTY_SECONDS));
         }
         Self {
-            bats: [bat; SEAT_COUNT],
+            tongs,
             patties,
+            format,
             winners: None,
             chaos,
             seconds: 0.0,
             served: match_number as usize % SEAT_COUNT,
-            dice: hash_u32(match_number.wrapping_add(1)),
+            // Never zero, which xorshift cannot leave.
+            dice: hash_u32(match_number.wrapping_add(1)) | 1,
         }
     }
 
@@ -183,224 +260,278 @@ impl Arena {
         self.seconds < OPENING_SECONDS
     }
 
-    pub(crate) fn is_alive(&self, seat: usize) -> bool {
-        self.bats[seat].lives > 0
-    }
-
-    /// Where a bat's center is on the court.
-    pub(crate) fn bat_position(&self, seat: usize) -> Vec2 {
-        OUTWARD[seat] * BAT_DISTANCE + along(seat) * self.bats[seat].offset
-    }
-
     pub(crate) fn is_holding(&self, seat: usize) -> bool {
-        matches!(self.bats[seat].jaws, Jaws::Holding { .. })
-    }
-
-    /// Where `seat` would throw from here: a direction one long.
-    pub(crate) fn throw_direction(&self, seat: usize) -> Vec2 {
-        direction_from(seat, self.bats[seat].aim)
+        self.tongs[seat].jaws == Jaws::Holding
     }
 
     fn roll(&mut self) -> f32 {
-        self.dice = self.dice.wrapping_add(1);
-        hash_f32(self.dice ^ (self.dice << 13))
+        // Xorshift: hashing a counter instead gives neighboring rolls a pattern, which favored seats.
+        self.dice ^= self.dice << 13;
+        self.dice ^= self.dice >> 17;
+        self.dice ^= self.dice << 5;
+        (self.dice >> 8) as f32 / (1 << 24) as f32
     }
 
     /// Play `seconds` on. A seat whose input is `None` is the computer's.
+    ///
+    /// Each part finishes for every seat before the next begins, so no seat gains by its number.
     pub(crate) fn step(&mut self, seconds: f32, inputs: &[Option<SeatInput>; SEAT_COUNT]) -> Vec<ArenaEvent> {
         let mut events = Vec::new();
         if self.winners.is_some() || seconds <= 0.0 {
             return events;
         }
         self.seconds += seconds;
-        for (seat, input) in inputs.iter().enumerate() {
-            if self.is_alive(seat) {
-                let input = input.unwrap_or_else(|| self.cpu_input(seat));
-                self.move_bat(seat, input, seconds);
-                self.work_jaws(seat, input, seconds, &mut events);
-            }
+        let is_person: [bool; SEAT_COUNT] = std::array::from_fn(|seat| inputs[seat].is_some());
+        let inputs: [SeatInput; SEAT_COUNT] = std::array::from_fn(|seat| inputs[seat].unwrap_or_else(|| self.cpu_input(seat)));
+        for (seat, input) in inputs.into_iter().enumerate() {
+            self.move_tong(seat, input, seconds);
         }
-        // Every patty finishes the frame before any life is counted, so two lost together are
-        // lost together whatever order they are held in.
-        let mut lost = [0; SEAT_COUNT];
+        // A throw or a steal starts from where the tips are now.
         for index in 0..self.patties.len() {
-            if let Some(seat) = self.advance_patty(index, seconds, &mut events) {
-                lost[seat] += 1;
+            if let Some(seat) = self.patties[index].holder() {
+                self.patties[index].position = self.held_position(seat);
             }
         }
-        self.take_lives(lost, &mut events);
+        for (seat, input) in inputs.into_iter().enumerate() {
+            self.work_jaws(seat, input, seconds, &mut events);
+        }
+        self.catch_patties(&is_person, &mut events);
+        self.knock_patties_loose(&mut events);
+        for index in 0..self.patties.len() {
+            self.advance_patty(index, seconds, &mut events);
+        }
+        // Not before the last patty has moved: a jaw that opened as its own patty scored would
+        // let the next one through, or not, by their order in the list.
+        for seat in 0..SEAT_COUNT {
+            if self.tongs[seat].jaws == Jaws::Holding && !self.patties.iter().any(|patty| patty.holder() == Some(seat)) {
+                self.tongs[seat].jaws = Jaws::Open;
+            }
+        }
+        self.judge();
         events
     }
 
-    fn move_bat(&mut self, seat: usize, input: SeatInput, seconds: f32) {
-        let steer = input.steer.dot(along(seat)).clamp(-1.0, 1.0);
-        let aim = input.aim.dot(along(seat)).clamp(-1.0, 1.0);
+    fn move_tong(&mut self, seat: usize, input: SeatInput, seconds: f32) {
         let holding = self.is_holding(seat);
-        let bat = &mut self.bats[seat];
-        let speed = if holding { BAT_SPEED * CARRY_SPEED } else { BAT_SPEED };
-        bat.offset = (bat.offset + steer * speed * seconds).clamp(-BAT_TRAVEL, BAT_TRAVEL);
-        bat.aim = if aim != 0.0 { aim } else { steer } * THROW_ANGLE;
+        let tong = &mut self.tongs[seat];
+        let recoil = match tong.jaws {
+            Jaws::Stunned { recoil, .. } => Some(recoil),
+            _ => None,
+        };
+        let speed = if holding { TONG_SPEED * CARRY_SPEED } else { TONG_SPEED };
+        let travel = recoil.unwrap_or(input.steer.clamp_length_max(1.0) * speed) * seconds;
+        tong.position = (tong.position + travel).clamp(Vec2::splat(-TONG_LIMIT), Vec2::splat(TONG_LIMIT));
+        tong.aim = input.aim.try_normalize().unwrap_or(tong.aim);
+        tong.grace = (tong.grace - seconds).max(0.0);
     }
 
     fn work_jaws(&mut self, seat: usize, input: SeatInput, seconds: f32, events: &mut Vec<ArenaEvent>) {
-        self.bats[seat].jaws = match self.bats[seat].jaws {
+        self.tongs[seat].jaws = match self.tongs[seat].jaws {
+            Jaws::Stunned { left, recoil } if left > seconds => Jaws::Stunned { left: left - seconds, recoil },
             Jaws::Open if input.grip_pressed => Jaws::Snapping { left: SNAP_SECONDS },
-            Jaws::Open => Jaws::Open,
-            Jaws::Snapping { left } if left > seconds => Jaws::Snapping { left: left - seconds },
-            Jaws::Snapping { .. } => Jaws::Resting { left: SNAP_REST_SECONDS },
-            Jaws::Resting { left } if left > seconds => Jaws::Resting { left: left - seconds },
-            Jaws::Resting { .. } => Jaws::Open,
-            Jaws::Holding { seconds: held } if input.grip_held && held + seconds < HOLD_SECONDS => {
-                Jaws::Holding { seconds: held + seconds }
-            }
-            Jaws::Holding { .. } => {
+            Jaws::Open | Jaws::Stunned { .. } => Jaws::Open,
+            Jaws::Holding if !input.grip_held => {
                 self.throw(seat, events);
                 Jaws::Open
             }
+            _ if !input.grip_held => Jaws::Open,
+            Jaws::Snapping { left } if left > seconds => Jaws::Snapping { left: left - seconds },
+            Jaws::Snapping { .. } | Jaws::Shut => Jaws::Shut,
+            Jaws::Holding => Jaws::Holding,
         };
     }
 
     fn throw(&mut self, seat: usize, events: &mut Vec<ArenaEvent>) {
-        let direction = self.throw_direction(seat);
-        let fastest = self.fastest();
-        for patty in &mut self.patties {
-            if patty.state == (PattyState::Held { seat }) {
-                let speed = (patty.velocity.length() * THROW_SPEED_UP).min(fastest);
-                patty.velocity = direction * speed;
-                patty.state = PattyState::Flying;
-                patty.idle_seconds = 0.0;
-                events.push(ArenaEvent::Thrown { seat, position: patty.position });
-            }
+        let velocity = self.tongs[seat].aim * self.paced(THROW_SPEED);
+        for patty in self.patties.iter_mut().filter(|patty| patty.holder() == Some(seat)) {
+            patty.fly(velocity);
+            events.push(ArenaEvent::Thrown { seat, position: patty.position });
         }
     }
 
-    fn fastest(&self) -> f32 {
-        if self.chaos.is_insane() { INSANE_MAX_PATTY_SPEED } else { MAX_PATTY_SPEED }
+    /// Give each patty to the nearest snapping jaw. A rival's grip can be stolen from once its
+    /// grace is over; a partner's cannot, and the computer never steals, not even by reaching for
+    /// another patty beside it.
+    fn catch_patties(&mut self, is_person: &[bool; SEAT_COUNT], events: &mut Vec<ArenaEvent>) {
+        let mut reaches = Vec::new();
+        for seat in 0..SEAT_COUNT {
+            if !matches!(self.tongs[seat].jaws, Jaws::Snapping { .. }) {
+                continue;
+            }
+            for index in 0..self.patties.len() {
+                let patty = self.patties[index];
+                let is_free = match patty.state {
+                    PattyState::Serving { .. } => false,
+                    PattyState::Loose => true,
+                    PattyState::Held { seat: holder } => {
+                        is_person[seat] && !self.format.are_allies(seat, holder) && self.tongs[holder].grace <= 0.0
+                    }
+                };
+                let distance = patty.position.distance(self.tongs[seat].grip_point());
+                if is_free && distance <= GRIP_RADIUS {
+                    reaches.push((distance, self.roll(), seat, index));
+                }
+            }
+        }
+        reaches.sort_by(|one, other| one.0.total_cmp(&other.0).then(one.1.total_cmp(&other.1)));
+        let mut taken = Vec::new();
+        for (_, _, seat, index) in reaches {
+            if self.is_holding(seat) || taken.contains(&index) {
+                continue;
+            }
+            if let Some(holder) = self.patties[index].holder() {
+                self.tongs[holder].jaws = self.stunned_by(holder, seat);
+            }
+            taken.push(index);
+            self.tongs[seat].jaws = Jaws::Holding;
+            self.tongs[seat].grace = STEAL_GRACE;
+            self.tongs[seat].wobble = self.roll() * 2.0 - 1.0;
+            self.patties[index].state = PattyState::Held { seat };
+            self.patties[index].idle_seconds = 0.0;
+            events.push(ArenaEvent::Caught { seat });
+        }
     }
 
-    /// The computer follows the patty nearest its counter, a little wide of the mark, and
-    /// drifts home when none is coming. It never grips.
-    fn cpu_input(&self, seat: usize) -> SeatInput {
-        let coming = self
-            .patties
-            .iter()
-            .filter(|patty| patty.state == PattyState::Flying && patty.velocity.dot(OUTWARD[seat]) > 0.0)
-            .max_by(|one, other| one.position.dot(OUTWARD[seat]).total_cmp(&other.position.dot(OUTWARD[seat])));
-        let mark = coming.map_or(0.0, |patty| {
-            // Steady until the patty is next struck, so the bat commits to its mistake.
-            let seed = (patty.velocity.x.to_bits() ^ patty.velocity.y.to_bits().rotate_left(11)) ^ seat as u32;
-            patty.position.dot(along(seat)) + (hash_f32(seed) * 2.0 - 1.0) * CPU_AIM_ERROR
-        });
-        let gap = mark - self.bats[seat].offset;
-        let steer = if gap.abs() < CPU_DEAD_ZONE { 0.0 } else { gap.signum() * CPU_SPEED };
-        SeatInput { steer: along(seat) * steer, ..SeatInput::default() }
+    /// Rivals who run into each other jolt open, and what either carried flies loose.
+    fn knock_patties_loose(&mut self, events: &mut Vec<ArenaEvent>) {
+        let before = self.tongs;
+        for index in 0..self.patties.len() {
+            let Some(seat) = self.patties[index].holder().filter(|&seat| before[seat].grace <= 0.0) else { continue };
+            let mut struck = None;
+            for other in 0..SEAT_COUNT {
+                if !self.format.are_allies(seat, other) && before[seat].body().touches(before[other].body()) {
+                    let distance = before[other].position.distance(before[seat].position);
+                    let rival = (distance, self.roll(), other);
+                    if struck.is_none_or(|nearest: (f32, f32, usize)| (rival.0, rival.1) < (nearest.0, nearest.1)) {
+                        struck = Some(rival);
+                    }
+                }
+            }
+            let Some((_, _, by)) = struck else { continue };
+            let position = self.held_position(seat);
+            let toward = OUTWARD[self.format.grill_side(seat)];
+            let even = self.roll() < 0.5;
+            self.patties[index].position = position;
+            let velocity = knock_direction(position, before[by].position, toward, even) * self.paced(RALLY_SPEED);
+            self.patties[index].fly(velocity);
+            events.push(ArenaEvent::Knocked { seat, by, position });
+            for (tong, other) in [(seat, by), (by, seat)] {
+                let keeps_its_own = tong == by && self.is_holding(by) && before[by].grace > 0.0;
+                if !keeps_its_own {
+                    self.tongs[tong].jaws = self.stunned_by(tong, other);
+                }
+            }
+        }
+        // A tong that was struck while it carried the other patty has let go of it above, in its
+        // own turn: both tongs of a collision are judged from where they stood before it.
+        debug_assert!(self.patties.iter().filter_map(Patty::holder).all(|seat| self.is_holding(seat)));
     }
 
-    /// Move one patty through the frame. Returns the seat that let it past, if one did.
-    fn advance_patty(&mut self, index: usize, seconds: f32, events: &mut Vec<ArenaEvent>) -> Option<usize> {
+    fn stunned_by(&self, seat: usize, other: usize) -> Jaws {
+        let tong = self.tongs[seat];
+        Jaws::Stunned { left: KNOCK_STUN_SECONDS, recoil: recoil(tong.position, self.tongs[other].position, tong.aim) }
+    }
+
+    fn held_position(&self, seat: usize) -> Vec2 {
+        self.tongs[seat].grip_point().clamp(Vec2::splat(-PATTY_LIMIT), Vec2::splat(PATTY_LIMIT))
+    }
+
+    /// A patty's `speed` in this match's mode.
+    fn paced(&self, speed: f32) -> f32 {
+        if self.chaos.is_insane() { speed * INSANE_PACE } else { speed }
+    }
+
+    fn advance_patty(&mut self, index: usize, seconds: f32, events: &mut Vec<ArenaEvent>) {
         let mut patty = self.patties[index];
-        let mut beaten = None;
         match patty.state {
             PattyState::Serving { left } if left > seconds => patty.state = PattyState::Serving { left: left - seconds },
             PattyState::Serving { .. } => patty = self.serve(),
-            PattyState::Held { seat } => {
-                patty.position = OUTWARD[seat] * CONTACT_DISTANCE + along(seat) * self.bats[seat].offset;
-            }
-            PattyState::Flying => {
+            PattyState::Held { seat } => patty.position = self.held_position(seat),
+            PattyState::Loose => {
                 patty.idle_seconds += seconds;
                 let steps = (patty.velocity.length() * seconds / LONGEST_STEP).ceil().max(1.0) as u32;
                 for _ in 0..steps {
                     patty.position += patty.velocity * seconds / steps as f32;
-                    self.bounce_off_posts(&mut patty);
-                    beaten = (0..SEAT_COUNT).find(|&seat| self.meet_counter(seat, &mut patty, events));
-                    if beaten.is_some() || patty.state != PattyState::Flying {
+                    self.bounce_off_tongs(&mut patty, events);
+                    self.bounce_off_rails(&mut patty);
+                    if self.grill_under(patty.position).is_some() {
                         break;
                     }
                 }
-                if let Some(seat) = beaten {
-                    let scorer = patty.last_touch.filter(|&scorer| scorer != seat);
-                    events.push(ArenaEvent::LifeLost { seat, scorer, position: patty.position });
-                    patty = Patty::serving(SERVE_SECONDS);
-                } else if patty.idle_seconds > IDLE_PATTY_SECONDS {
+                if patty.idle_seconds > IDLE_PATTY_SECONDS && self.grill_under(patty.position).is_none() {
                     patty = Patty::serving(SERVE_SECONDS);
                 }
             }
         }
+        if let Some(side) = self.grill_under(patty.position) {
+            for owner in self.format.owners(side) {
+                self.tongs[owner].points += 1;
+            }
+            events.push(ArenaEvent::Scored { side, position: patty.position });
+            patty = Patty::serving(SERVE_SECONDS);
+        }
         self.patties[index] = patty;
-        beaten
     }
 
-    /// Send a patty from the middle toward the next seat still in.
+    /// The side whose grate `position` is on, if somebody owns the grill there.
+    fn grill_under(&self, position: Vec2) -> Option<usize> {
+        (0..SEAT_COUNT).find(|&side| {
+            position.dot(OUTWARD[side]) >= GRATE_DISTANCE
+                && position.dot(along(side)).abs() <= GRATE_HALF_WIDTH
+                && self.format.owners(side).next().is_some()
+        })
+    }
+
+    /// Send a patty from the middle toward a corner, leaning to the next side in turn.
     fn serve(&mut self) -> Patty {
-        let next = (1..=SEAT_COUNT).map(|step| (self.served + step) % SEAT_COUNT).find(|&seat| self.is_alive(seat));
-        self.served = next.unwrap_or(self.served);
-        let angle = (self.roll() * 2.0 - 1.0) * SERVE_SPREAD;
-        let speed = SERVE_SPEED * (1.0 + SERVE_SPEED_PER_MINUTE * self.seconds / 60.0);
-        Patty {
-            velocity: -direction_from(self.served, angle) * speed.min(self.fastest()),
-            state: PattyState::Flying,
-            ..Patty::serving(0.0)
-        }
+        self.served = (self.served + 1) % SEAT_COUNT;
+        let [least, most] = SERVE_ANGLES;
+        let angle = (least + self.roll() * (most - least)) * if self.roll() < 0.5 { 1.0 } else { -1.0 };
+        let direction = OUTWARD[self.served] * angle.cos() + along(self.served) * angle.sin();
+        Patty { velocity: direction * self.paced(RALLY_SPEED), state: PattyState::Loose, ..Patty::serving(0.0) }
     }
 
-    /// Meet `seat`'s counter: the bat or the rail there, or nothing. True when the patty got past.
-    fn meet_counter(&mut self, seat: usize, patty: &mut Patty, events: &mut Vec<ArenaEvent>) -> bool {
-        let (out, side) = (OUTWARD[seat], along(seat));
-        let distance = patty.position.dot(out);
-        if patty.velocity.dot(out) <= 0.0 {
-            return false;
-        }
-        if !self.is_alive(seat) {
-            let face = ARENA_HALF - RAIL_DEPTH - PATTY_RADIUS;
-            if distance > face {
-                patty.position -= out * (distance - face);
-                patty.velocity = self.keep_crossing(patty.velocity - 2.0 * patty.velocity.dot(out) * out);
-            }
-            return false;
-        }
-        let across = patty.position.dot(side) - self.bats[seat].offset;
-        let reach = BAT_HALF_LENGTH + PATTY_RADIUS;
-        if (CONTACT_DISTANCE..=BAT_DISTANCE).contains(&distance) && across.abs() <= reach {
-            patty.last_touch = Some(seat);
-            patty.idle_seconds = 0.0;
-            patty.position -= out * (distance - CONTACT_DISTANCE);
-            if matches!(self.bats[seat].jaws, Jaws::Snapping { .. }) {
-                self.bats[seat].jaws = Jaws::Holding { seconds: 0.0 };
-                patty.state = PattyState::Held { seat };
-                events.push(ArenaEvent::Caught { seat });
-            } else {
-                let speed_up = if self.chaos.is_insane() { INSANE_HIT_SPEED_UP } else { HIT_SPEED_UP };
-                let speed = (patty.velocity.length() * speed_up).min(self.fastest());
-                patty.velocity = direction_from(seat, across / reach * MAX_BOUNCE_ANGLE) * speed;
-                events.push(ArenaEvent::Batted { seat, position: patty.position });
-            }
-            return false;
-        }
-        distance > ARENA_HALF
-    }
-
-    fn bounce_off_posts(&mut self, patty: &mut Patty) {
-        for corner in [Vec2::new(1.0, 1.0), Vec2::new(1.0, -1.0), Vec2::new(-1.0, 1.0), Vec2::new(-1.0, -1.0)] {
-            let toward = patty.position * corner;
-            let nearest = toward.max(Vec2::splat(OPENING_HALF));
-            let gap = toward - nearest;
-            if gap.length() >= PATTY_RADIUS {
+    /// A shut tong is a bat, whether or not it holds the other patty. Open ones let a patty through.
+    fn bounce_off_tongs(&mut self, patty: &mut Patty, events: &mut Vec<ArenaEvent>) {
+        for seat in 0..SEAT_COUNT {
+            let tong = self.tongs[seat];
+            if !tong.body().closed {
                 continue;
             }
-            // Inside the post there is no nearest edge to push from: leave by the shallower side.
-            let normal = if gap == Vec2::ZERO {
-                if toward.x < toward.y { Vec2::NEG_X } else { Vec2::NEG_Y }
-            } else {
-                gap.normalize()
-            };
-            let depth = if gap == Vec2::ZERO { toward.min_element() - OPENING_HALF + PATTY_RADIUS } else { PATTY_RADIUS - gap.length() };
-            let normal = normal * corner;
-            patty.position += normal * depth;
+            let half = tong.aim * (PADDLE_H - PADDLE_W) / 2.0;
+            let nearest = nearest_on_line(patty.position, (tong.position - half, tong.position + half));
+            let gap = patty.position - nearest;
+            let reach = PADDLE_W / 2.0 + BALL_RADIUS;
+            if gap.length() >= reach {
+                continue;
+            }
+            let normal = gap.try_normalize().unwrap_or(tong.aim.perp());
+            patty.position = nearest + normal * reach;
             let into = patty.velocity.dot(normal);
-            if into < 0.0 {
-                patty.velocity = self.keep_crossing(patty.velocity - 2.0 * into * normal);
+            // A tong swung into a slow patty's back catches up with it without a bounce.
+            if into >= 0.0 {
+                continue;
+            }
+            let speed = (patty.velocity.length() * HIT_SPEED_UP).min(self.paced(MAX_PATTY_SPEED));
+            let bounced = (patty.velocity - 2.0 * into * normal).normalize_or(normal);
+            patty.fly(bounced * speed);
+            events.push(ArenaEvent::Batted { seat, position: patty.position });
+        }
+    }
+
+    fn bounce_off_rails(&mut self, patty: &mut Patty) {
+        let inside = patty.position.clamp(Vec2::splat(-PATTY_LIMIT), Vec2::splat(PATTY_LIMIT));
+        if inside == patty.position {
+            return;
+        }
+        let mut velocity = patty.velocity;
+        for axis in 0..2 {
+            if inside[axis] != patty.position[axis] && velocity[axis] * inside[axis] > 0.0 {
+                velocity[axis] = -velocity[axis];
             }
         }
+        patty.position = inside;
+        patty.velocity = self.keep_crossing(velocity);
     }
 
     /// `velocity` at the same speed, with at least [`LEAST_CROSS_SHARE`] of it along each axis.
@@ -422,29 +553,73 @@ impl Arena {
         Vec2::new(widen(velocity.x), widen(velocity.y)).normalize_or(Vec2::X) * speed
     }
 
-    /// Apply a frame's losses together, then judge the match once.
-    fn take_lives(&mut self, lost: [u32; SEAT_COUNT], events: &mut Vec<ArenaEvent>) {
-        let before: Vec<usize> = (0..SEAT_COUNT).filter(|&seat| self.is_alive(seat)).collect();
-        for &seat in &before {
-            self.bats[seat].lives = self.bats[seat].lives.saturating_sub(lost[seat]);
-            if !self.is_alive(seat) {
-                self.throw(seat, events);
-                self.bats[seat].jaws = Jaws::Open;
-                events.push(ArenaEvent::Eliminated { seat });
-            }
+    /// End the match once somebody has the points and the lead. Two patties can bring two seats
+    /// there in one frame; they play on until one is ahead.
+    fn judge(&mut self) {
+        let best = self.tongs.iter().map(|tong| tong.points).max().unwrap_or(0);
+        let leaders: Vec<usize> = (0..SEAT_COUNT).filter(|&seat| self.tongs[seat].points == best).collect();
+        if best >= ARENA_POINTS && leaders.iter().all(|&seat| self.format.are_allies(seat, leaders[0])) {
+            self.winners = Some(leaders);
         }
-        let alive: Vec<usize> = before.iter().copied().filter(|&seat| self.is_alive(seat)).collect();
-        self.winners = match alive.len() {
-            0 => Some(before),
-            1 => Some(alive),
-            _ => None,
-        };
     }
-}
 
-/// The direction `angle` from straight across the court, leaving `seat`'s counter.
-fn direction_from(seat: usize, angle: f32) -> Vec2 {
-    -OUTWARD[seat] * angle.cos() + along(seat) * angle.sin()
+    /// The computer carries to its grill and throws from close by, a little wide. Against a
+    /// carrier the nearest one charges and the rest guard the carrier's grill. It knocks patties
+    /// loose and never steals, which with its timing nobody could answer.
+    fn cpu_input(&self, seat: usize) -> SeatInput {
+        let tong = self.tongs[seat];
+        let go = |goal: Vec2| ((goal - tong.position) / 12.0).clamp_length_max(1.0) * CPU_SPEED;
+        if self.is_holding(seat) {
+            let offset = OUTWARD[self.format.grill_side(seat)] * (GRATE_DISTANCE + 24.0) - tong.position;
+            let aim = Vec2::from_angle(tong.wobble * CPU_AIM_ERROR).rotate(offset.normalize_or(tong.aim));
+            let is_chased = (0..SEAT_COUNT).any(|other| {
+                !self.format.are_allies(seat, other) && self.tongs[other].position.distance(tong.position) < CPU_ALARM_DISTANCE
+            });
+            // A throw from its own half would only hand the patty over.
+            let is_over_middle = tong.position.dot(offset) >= 0.0;
+            let throws = offset.length() <= CPU_THROW_DISTANCE || (is_chased && is_over_middle);
+            return SeatInput { steer: go(tong.position + offset), aim, grip_pressed: false, grip_held: !throws };
+        }
+        let nearest = self
+            .patties
+            .iter()
+            .filter(|patty| !matches!(patty.state, PattyState::Serving { .. }))
+            .min_by(|one, other| one.position.distance(tong.position).total_cmp(&other.position.distance(tong.position)));
+        let Some(patty) = nearest else {
+            return SeatInput { steer: go(OUTWARD[seat] * START_DISTANCE), aim: -OUTWARD[seat], ..SeatInput::default() };
+        };
+        let facing = patty.position - tong.position;
+        let guard = |side: usize| OUTWARD[side] * CPU_GUARD_DISTANCE + OUTWARD[seat] * CPU_GUARD_SPACING;
+        if let Some(holder) = patty.holder() {
+            let distance = |other: usize| self.tongs[other].position.distance(self.tongs[holder].position);
+            let goal = if self.format.are_allies(seat, holder) {
+                // Clear the way: stand ahead of the partner, at their grill.
+                guard(self.format.grill_side(holder))
+            } else if (0..SEAT_COUNT).all(|other| self.format.are_allies(other, holder) || distance(seat) <= distance(other)) {
+                self.tongs[holder].position
+            } else {
+                guard(self.format.grill_side(holder))
+            };
+            return SeatInput { steer: go(goal), aim: facing, ..SeatInput::default() };
+        }
+        // One of a team goes for the patty and the other covers the rivals' grill, or the two would
+        // chase it on top of each other.
+        let is_partners = (0..SEAT_COUNT).any(|other| {
+            other != seat && self.format.are_allies(seat, other) && self.tongs[other].position.distance(patty.position) < facing.length()
+        });
+        if is_partners {
+            return SeatInput { steer: go(guard(self.format.grill_side(seat) ^ 1)), aim: facing, ..SeatInput::default() };
+        }
+        let is_slow = patty.velocity.length() <= self.paced(CPU_CATCH_SPEED);
+        let reachable = is_slow && (GRIP_REACH - GRIP_RADIUS..GRIP_REACH + GRIP_RADIUS).contains(&facing.length());
+        // Too close for the tips to reach: back away from it.
+        let goal = if facing.length() < GRIP_REACH / 2.0 {
+            tong.position - facing.normalize_or(tong.aim) * GRIP_REACH
+        } else {
+            patty.position + patty.velocity * CPU_LEAD_SECONDS
+        };
+        SeatInput { steer: go(goal), aim: facing, grip_pressed: reachable, grip_held: reachable }
+    }
 }
 
 #[cfg(test)]

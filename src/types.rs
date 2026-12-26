@@ -88,6 +88,12 @@ pub(crate) struct TongControl {
     pub(crate) protection: f32,
     pub(crate) closed: bool,
     pub(crate) blocked: bool,
+    /// Seconds left after a knock in which the jaws cannot close.
+    pub(crate) stunned: f32,
+    /// How it slides meanwhile, whatever its player steers.
+    pub(crate) recoil: Vec2,
+    /// Seconds the computer still hesitates. A person's tong never reads it.
+    pub(crate) hesitation: f32,
 }
 
 impl TongControl {
@@ -102,6 +108,9 @@ impl TongControl {
             protection: 0.0,
             closed: false,
             blocked: false,
+            stunned: 0.0,
+            recoil: Vec2::ZERO,
+            hesitation: 0.0,
         }
     }
 }
@@ -175,6 +184,16 @@ impl Difficulty {
         }
     }
 
+    /// How long the computer hesitates after a serve, and again to take aim before a throw.
+    /// Without it a match against a person who is still finding the keys is over in seconds.
+    pub(crate) fn reaction_seconds(self) -> f32 {
+        match self {
+            Difficulty::Easy => 0.9,
+            Difficulty::Medium => 0.7,
+            Difficulty::Hard => 0.45,
+        }
+    }
+
     /// Locale key for this difficulty's display name.
     pub(crate) fn label_key(self) -> &'static str {
         match self {
@@ -200,6 +219,8 @@ pub(crate) fn chaos_label_key(mode: ChaosMode) -> &'static str {
 pub(crate) enum GameState {
     TitleScreen { selection: u8 },
     DifficultySelect { selection: u8 },
+    /// Everyone for themselves, or two against two: asked before an arena's chaos screen.
+    FormatSelect { selection: u8 },
     ChaosSelect { selection: u8 },
     Achievements,
     Serving,
@@ -243,7 +264,7 @@ pub(crate) struct Playfield {
 }
 
 impl Playfield {
-    /// The tong that defends `side`.
+    /// `side`'s own tong.
     pub(crate) fn paddle(&self, side: Side) -> Option<EntityId> {
         match side {
             Side::Left => self.left_paddle,
@@ -251,7 +272,7 @@ impl Playfield {
         }
     }
 
-    /// The grill that stands behind `side`'s tong.
+    /// The grill `side`'s tong starts in front of and defends: a patty there is the rival's point.
     pub(crate) fn grill(&self, side: Side) -> Option<EntityId> {
         match side {
             Side::Left => self.left_grill,
@@ -355,6 +376,8 @@ pub(crate) struct MatchSettings {
     pub(crate) mode: GameMode,
     pub(crate) difficulty: Difficulty,
     pub(crate) chaos: ChaosMode,
+    /// Who plays whom in the arena.
+    pub(crate) format: crate::arena::Format,
 }
 
 impl Default for MatchSettings {
@@ -363,6 +386,7 @@ impl Default for MatchSettings {
             mode: GameMode::SinglePlayer,
             difficulty: Difficulty::Medium,
             chaos: ChaosMode::Normal,
+            format: crate::arena::Format::FreeForAll,
         }
     }
 }

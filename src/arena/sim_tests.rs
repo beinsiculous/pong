@@ -1,239 +1,364 @@
 use super::*;
 
 const FRAME: f32 = 1.0 / 60.0;
-const STILL: Option<SeatInput> = Some(SeatInput { steer: Vec2::ZERO, aim: Vec2::ZERO, grip_pressed: false, grip_held: false });
+const IDLE: SeatInput = SeatInput { steer: Vec2::ZERO, aim: Vec2::ZERO, grip_pressed: false, grip_held: false };
+const GRIP: SeatInput = SeatInput { grip_pressed: true, grip_held: true, ..IDLE };
+const HOLD: SeatInput = SeatInput { grip_held: true, ..IDLE };
+const STILL: [Option<SeatInput>; SEAT_COUNT] = [Some(IDLE); SEAT_COUNT];
 
-fn arena() -> Arena {
-    let mut arena = Arena::new(ChaosMode::Normal, 0);
+fn arena(format: Format) -> Arena {
+    let mut arena = Arena::new(ChaosMode::Normal, format, 0);
     arena.seconds = OPENING_SECONDS;
     arena
 }
 
-/// A patty about to reach `seat`'s bat plane, `across` from the middle of the counter.
-fn incoming(seat: usize, across: f32) -> Patty {
-    Patty {
-        position: OUTWARD[seat] * (CONTACT_DISTANCE - 1.0) + along(seat) * across,
-        velocity: OUTWARD[seat] * 300.0,
-        state: PattyState::Flying,
-        ..Patty::serving(0.0)
-    }
+fn loose(position: Vec2, velocity: Vec2) -> Patty {
+    Patty { position, velocity, state: PattyState::Loose, ..Patty::serving(0.0) }
 }
 
-/// A patty past `seat`'s bat, which leaves the court on the next frame.
-fn past(seat: usize) -> Patty {
-    Patty { position: OUTWARD[seat] * (ARENA_HALF - 1.0), ..incoming(seat, 0.0) }
+/// Only `seat` asks for something.
+fn only(seat: usize, input: SeatInput) -> [Option<SeatInput>; SEAT_COUNT] {
+    let mut inputs = STILL;
+    inputs[seat] = Some(input);
+    inputs
 }
 
-fn lives(arena: &Arena) -> [u32; SEAT_COUNT] {
-    arena.bats.map(|bat| bat.lives)
+fn points(arena: &Arena) -> [u32; SEAT_COUNT] {
+    arena.tongs.map(|tong| tong.points)
+}
+
+/// `seat` holds the patty in the middle of the court, past its grace, the others at their starts.
+fn carrying(format: Format, seat: usize) -> Arena {
+    let mut arena = arena(format);
+    let toward = OUTWARD[format.grill_side(seat)];
+    arena.tongs[seat] = Tong { position: -toward * GRIP_REACH, aim: toward, jaws: Jaws::Holding, ..arena.tongs[seat] };
+    arena.patties = vec![Patty { state: PattyState::Held { seat }, ..loose(Vec2::ZERO, Vec2::ZERO) }];
+    arena
 }
 
 #[test]
-fn every_seat_bats_the_same_way_in_its_own_terms() {
-    for (seat, outward) in OUTWARD.into_iter().enumerate() {
-        for across in [-40.0, 0.0, 40.0] {
-            let mut arena = arena();
-            arena.patties = vec![incoming(seat, across)];
-            let events = arena.step(FRAME, &[STILL; SEAT_COUNT]);
-            assert!(matches!(events[..], [ArenaEvent::Batted { seat: by, .. }] if by == seat), "{events:?}");
-            let velocity = arena.patties[0].velocity;
-            assert!(velocity.dot(outward) < 0.0, "sent back into the court");
-            assert_eq!(velocity.dot(along(seat)).partial_cmp(&0.0), across.partial_cmp(&0.0), "the end that hits it aims it");
-            assert!((velocity.length() - 300.0 * HIT_SPEED_UP).abs() < 0.01);
+fn every_grill_pays_its_owner_whoever_puts_the_patty_there() {
+    for (format, expected) in [
+        (Format::FreeForAll, [[0, 1, 0, 0], [1, 0, 0, 0], [0, 0, 0, 1], [0, 0, 1, 0]]),
+        (Format::Teams, [[0, 1, 0, 1], [1, 0, 1, 0], [0; 4], [0; 4]]),
+    ] {
+        for (side, owners) in expected.into_iter().enumerate() {
+            let mut arena = arena(format);
+            // Past the tong that starts there, which lets it through its open jaws.
+            arena.patties = vec![loose(OUTWARD[side] * (GRATE_DISTANCE - 1.0), OUTWARD[side] * 300.0)];
+            let events = arena.step(FRAME, &STILL);
+            assert_eq!(points(&arena), owners, "{format:?}, side {side}");
+            let scored = owners != [0; 4];
+            assert_eq!(matches!(events[..], [ArenaEvent::Scored { side: at, .. }] if at == side), scored);
+            assert_eq!(matches!(arena.patties[0].state, PattyState::Serving { .. }), scored);
         }
     }
 }
 
 #[test]
-fn a_patty_past_a_tong_costs_that_seat_one_life_and_is_served_again() {
-    for seat in 0..SEAT_COUNT {
-        let mut arena = arena();
-        arena.patties = vec![Patty { last_touch: Some((seat + 1) % SEAT_COUNT), ..past(seat) }];
-        let events = arena.step(FRAME, &[STILL; SEAT_COUNT]);
-        assert!(matches!(events[..], [ArenaEvent::LifeLost { seat: by, scorer: Some(_), .. }] if by == seat));
-        let mut expected = [ARENA_LIVES; SEAT_COUNT];
-        expected[seat] -= 1;
-        assert_eq!(lives(&arena), expected);
-        assert!(matches!(arena.patties[0].state, PattyState::Serving { .. }));
-    }
-}
-
-#[test]
-fn the_last_seat_with_a_life_wins_and_the_match_stops() {
-    let mut arena = arena();
-    for seat in [0, 3] {
-        arena.bats[seat].lives = 0;
-    }
-    arena.bats[2].lives = 1;
-    arena.patties = vec![past(2)];
-    let events = arena.step(FRAME, &[STILL; SEAT_COUNT]);
-    assert!(events.contains(&ArenaEvent::Eliminated { seat: 2 }));
-    assert_eq!(arena.winners, Some(vec![1]));
-    assert!(arena.step(FRAME, &[STILL; SEAT_COUNT]).is_empty());
-}
-
-#[test]
-fn an_elimination_leaves_a_rail_and_the_match_goes_on() {
-    let mut arena = arena();
-    arena.bats[0].lives = 1;
-    arena.patties = vec![past(0)];
-    arena.step(FRAME, &[STILL; SEAT_COUNT]);
-    assert_eq!(arena.winners, None);
-
-    arena.patties = vec![past(0)];
-    let events = arena.step(FRAME, &[STILL; SEAT_COUNT]);
-    assert!(events.is_empty(), "a sealed counter costs nobody a life: {events:?}");
-    let patty = arena.patties[0];
-    assert!(patty.velocity.x > 0.0);
-    assert!(patty.velocity.y.abs() >= 300.0 * LEAST_CROSS_SHARE * 0.9, "it leaves the rail at a slant");
-}
-
-#[test]
-fn the_last_two_out_in_one_frame_share_the_win_in_either_patty_order() {
-    for order in [[1, 2], [2, 1]] {
-        let mut arena = arena();
-        for (seat, bat) in arena.bats.iter_mut().enumerate() {
-            bat.lives = u32::from(order.contains(&seat));
+fn nobody_scores_on_the_side_they_start_from() {
+    for format in Format::ALL {
+        for seat in 0..SEAT_COUNT {
+            assert_ne!(format.grill_side(seat), seat);
         }
-        arena.patties = order.map(past).to_vec();
-        let events = arena.step(FRAME, &[STILL; SEAT_COUNT]);
-        assert_eq!(events.iter().filter(|event| matches!(event, ArenaEvent::Eliminated { .. })).count(), 2);
-        assert_eq!(arena.winners, Some(vec![1, 2]));
     }
+    assert!(Format::Teams.are_allies(0, 2) && Format::Teams.are_allies(1, 3) && !Format::Teams.are_allies(0, 1));
+    assert!(!Format::FreeForAll.are_allies(0, 2));
 }
 
 #[test]
-fn two_patties_past_one_seat_in_one_frame_cost_two_lives() {
-    let mut arena = arena();
-    arena.patties = vec![past(3), past(3)];
-    arena.step(FRAME, &[STILL; SEAT_COUNT]);
-    assert_eq!(lives(&arena), [5, 5, 5, 3]);
-}
-
-#[test]
-fn a_press_catches_and_letting_go_throws_faster_where_it_was_aimed() {
-    for seat in 0..SEAT_COUNT {
-        let mut arena = arena();
-        arena.patties = vec![Patty { position: OUTWARD[seat] * (CONTACT_DISTANCE - 50.0), ..incoming(seat, 0.0) }];
-        let mut inputs = [STILL; SEAT_COUNT];
-        inputs[seat] = Some(SeatInput { grip_pressed: true, grip_held: true, ..SeatInput::default() });
-        arena.step(FRAME, &inputs);
-        inputs[seat] = Some(SeatInput { grip_held: true, aim: along(seat), ..SeatInput::default() });
-        for _ in 0..20 {
-            arena.step(FRAME, &inputs);
-        }
-        assert_eq!(arena.patties[0].state, PattyState::Held { seat }, "pressed before it came, caught when it did");
-
-        inputs[seat] = Some(SeatInput { aim: along(seat), ..SeatInput::default() });
-        let events = arena.step(FRAME, &inputs);
-        assert!(matches!(events[..], [ArenaEvent::Thrown { .. }]));
-        let velocity = arena.patties[0].velocity;
-        assert!((velocity.length() - 300.0 * THROW_SPEED_UP).abs() < 0.01);
-        assert!(velocity.dot(along(seat)) > 0.0 && velocity.dot(OUTWARD[seat]) < 0.0);
-    }
-}
-
-#[test]
-fn a_held_patty_throws_itself_and_a_late_press_catches_nothing() {
-    let mut arena = arena();
-    arena.patties = vec![incoming(0, 0.0)];
-    arena.bats[0].jaws = Jaws::Snapping { left: SNAP_SECONDS };
-    let holding = [Some(SeatInput { grip_held: true, ..SeatInput::default() }), STILL, STILL, STILL];
-    arena.step(FRAME, &holding);
-    assert!(arena.is_holding(0));
-    for _ in 0..(HOLD_SECONDS / FRAME) as u32 + 2 {
-        arena.step(FRAME, &holding);
-    }
-    assert!(!arena.is_holding(0));
-
-    arena.patties = vec![incoming(1, 0.0)];
-    arena.bats[1].jaws = Jaws::Resting { left: SNAP_REST_SECONDS };
-    arena.step(FRAME, &[STILL; SEAT_COUNT]);
-    assert!(!arena.is_holding(1), "resting jaws bat");
-}
-
-#[test]
-fn no_patty_escapes_the_court_or_gets_stuck_with_any_seats_sealed() {
-    for sealed in 0..0b1111_u32 {
-        if sealed.count_ones() > 2 {
-            continue;
-        }
-        for chaos in ChaosMode::ALL {
-            let mut arena = Arena::new(chaos, sealed);
-            for (seat, bat) in arena.bats.iter_mut().enumerate() {
-                bat.lives = if sealed & (1 << seat) != 0 { 0 } else { u32::MAX };
-            }
-            let mut quiet = 0.0_f32;
-            for _ in 0..60 * 90 {
-                let events = arena.step(FRAME, &[None; SEAT_COUNT]);
-                quiet = if events.is_empty() { quiet + FRAME } else { 0.0 };
-                assert!(quiet < IDLE_PATTY_SECONDS + OPENING_SECONDS, "sealed {sealed:04b}: nothing happens");
-                for patty in &arena.patties {
-                    assert!(patty.position.abs().max_element() <= ARENA_HALF + LONGEST_STEP, "{patty:?}");
-                    assert!(patty.position.is_finite() && patty.velocity.length() <= INSANE_MAX_PATTY_SPEED + 0.1);
+fn a_carrier_walks_the_patty_home_for_a_point_and_lets_go_of_it() {
+    for format in Format::ALL {
+        for seat in 0..SEAT_COUNT {
+            let mut arena = carrying(format, seat);
+            let side = format.grill_side(seat);
+            for (other, tong) in arena.tongs.iter_mut().enumerate() {
+                if other != seat {
+                    tong.position = -OUTWARD[side] * TONG_LIMIT;
                 }
             }
+            let inputs = only(seat, SeatInput { steer: OUTWARD[side], ..HOLD });
+            for _ in 0..90 {
+                arena.step(FRAME, &inputs);
+            }
+            assert_eq!(arena.tongs[seat].points, 1, "{format:?}, seat {seat}");
+            assert!(!arena.is_holding(seat));
         }
+    }
+}
+
+#[test]
+fn a_press_catches_what_comes_within_reach_and_letting_go_throws_where_it_aims() {
+    for seat in 0..SEAT_COUNT {
+        let mut arena = arena(Format::FreeForAll);
+        let start = arena.tongs[seat];
+        arena.patties = vec![loose(start.position + start.aim * 110.0, -start.aim * 300.0)];
+        arena.step(FRAME, &only(seat, GRIP));
+        for _ in 0..12 {
+            arena.step(FRAME, &only(seat, HOLD));
+        }
+        assert_eq!(arena.patties[0].holder(), Some(seat), "pressed before it came, caught when it did");
+        let events = arena.step(FRAME, &only(seat, SeatInput { aim: along(seat), ..IDLE }));
+        assert!(matches!(events[..], [ArenaEvent::Thrown { .. }]));
+        assert!(arena.patties[0].velocity.distance(along(seat) * THROW_SPEED) < 0.01);
+    }
+}
+
+#[test]
+fn a_jaw_held_shut_bats_and_an_open_one_lets_the_patty_through() {
+    for jaws in [Jaws::Shut, Jaws::Open] {
+        let mut arena = arena(Format::FreeForAll);
+        arena.tongs[0] = Tong { position: Vec2::ZERO, aim: Vec2::Y, jaws, ..arena.tongs[0] };
+        arena.patties = vec![loose(Vec2::new(40.0, 10.0), Vec2::NEG_X * 300.0)];
+        let input = if jaws == Jaws::Shut { HOLD } else { IDLE };
+        let mut hits = 0;
+        for _ in 0..12 {
+            hits += arena.step(FRAME, &only(0, input)).iter().filter(|event| matches!(event, ArenaEvent::Batted { seat: 0, .. })).count();
+        }
+        let velocity = arena.patties[0].velocity;
+        if jaws == Jaws::Shut {
+            assert_eq!(hits, 1);
+            assert!(velocity.x > 0.0 && (velocity.length() - 300.0 * HIT_SPEED_UP).abs() < 0.01);
+        } else {
+            assert_eq!((hits, velocity), (0, Vec2::NEG_X * 300.0));
+        }
+    }
+}
+
+#[test]
+fn a_carriers_shut_tong_bats_the_other_patty() {
+    let mut arena = carrying(Format::FreeForAll, 0);
+    arena.patties.push(loose(Vec2::new(-GRIP_REACH, 30.0), Vec2::NEG_Y * 300.0));
+    let events = arena.step(FRAME, &only(0, HOLD));
+    assert!(matches!(events[..], [ArenaEvent::Batted { seat: 0, .. }]), "{events:?}");
+    assert!(arena.is_holding(0) && arena.patties[1].velocity.y > 0.0);
+}
+
+#[test]
+fn a_turn_and_a_throw_in_one_frame_leave_from_the_turned_tips() {
+    let mut arena = carrying(Format::FreeForAll, 0);
+    arena.step(FRAME, &only(0, SeatInput { aim: Vec2::NEG_X, ..SeatInput::default() }));
+    let patty = arena.patties[0];
+    assert!(patty.position.x < arena.tongs[0].position.x - GRIP_REACH + 1.0, "{patty:?}");
+    assert!(patty.velocity.x < 0.0);
+}
+
+#[test]
+fn the_computer_does_not_take_a_held_patty_while_it_reaches_for_a_loose_one() {
+    let mut arena = carrying(Format::FreeForAll, 0);
+    let held = arena.patties[0].position;
+    arena.tongs[1].position = held + Vec2::X * GRIP_REACH;
+    arena.tongs[1].aim = Vec2::NEG_X;
+    arena.tongs[1].jaws = Jaws::Snapping { left: SNAP_SECONDS };
+    arena.patties.push(loose(held + Vec2::X * (GRIP_RADIUS - 1.0), Vec2::ZERO));
+    let mut events = Vec::new();
+    arena.catch_patties(&[true, false, true, true], &mut events);
+    assert_eq!((arena.patties[0].holder(), arena.patties[1].holder()), (Some(0), Some(1)));
+}
+
+#[test]
+fn a_carriers_point_does_not_open_its_jaws_before_the_other_patty_has_moved() {
+    let paths = [false, true].map(|swapped| {
+        let mut arena = carrying(Format::FreeForAll, 0);
+        arena.tongs[0].position = Vec2::X * (GRATE_DISTANCE - GRIP_REACH - 1.0);
+        arena.tongs[1].position = Vec2::new(-150.0, 150.0);
+        let beside = arena.tongs[0].position + Vec2::new(GRIP_REACH / 2.0, 24.0);
+        arena.patties.push(loose(beside, Vec2::NEG_Y * 400.0));
+        if swapped {
+            arena.patties.swap(0, 1);
+        }
+        arena.step(FRAME, &only(0, SeatInput { steer: Vec2::X, ..HOLD }));
+        assert_eq!(arena.tongs[0].points, 1);
+        assert!(!arena.is_holding(0));
+        arena.patties[usize::from(!swapped)].velocity
+    });
+    assert_eq!(paths[0], paths[1]);
+    assert!(paths[0].y > 0.0, "the shut tong batted it: {paths:?}");
+}
+
+#[test]
+fn a_rival_who_runs_into_a_carrier_knocks_the_patty_loose_and_a_partner_does_not() {
+    for (format, other, knocks) in [(Format::FreeForAll, 1, true), (Format::FreeForAll, 2, true), (Format::Teams, 1, true), (Format::Teams, 2, false)] {
+        let mut arena = carrying(format, 0);
+        arena.tongs[other].position = Vec2::new(5.0, -10.0);
+        let events = arena.step(FRAME, &only(0, HOLD));
+        if !knocks {
+            assert!(events.is_empty() && arena.is_holding(0), "partners pass");
+            continue;
+        }
+        assert!(matches!(events[..], [ArenaEvent::Knocked { seat: 0, by, .. }] if by == other), "{events:?}");
+        let velocity = arena.patties[0].velocity;
+        assert!((velocity.length() - RALLY_SPEED).abs() < 0.01);
+        assert!(velocity.x < 0.0 && velocity.y > 0.0, "away from its grill and from the blow: {velocity:?}");
+        // Neither can grip again until the jolt passes, whatever they press.
+        for _ in 0..(KNOCK_STUN_SECONDS / FRAME) as u32 - 1 {
+            let mut inputs = only(0, GRIP);
+            inputs[other] = Some(GRIP);
+            arena.step(FRAME, &inputs);
+            assert!(!arena.tongs[0].is_gripping() && !arena.tongs[other].is_gripping());
+        }
+        assert!(!arena.tongs[0].body().touches(arena.tongs[other].body()), "and it throws them clear of each other");
+    }
+}
+
+#[test]
+fn either_of_two_rivals_at_the_same_distance_may_be_the_one_who_struck() {
+    let mut struck_by = [0; SEAT_COUNT];
+    let mut arena = carrying(Format::FreeForAll, 0);
+    for _ in 0..40 {
+        let mut again = arena.clone();
+        let middle = again.tongs[0].position;
+        for (seat, side) in [(1, 1.0), (3, -1.0)] {
+            again.tongs[seat].position = middle + Vec2::Y * 12.0 * side;
+            again.tongs[seat].aim = Vec2::X;
+        }
+        let mut events = Vec::new();
+        again.knock_patties_loose(&mut events);
+        let [ArenaEvent::Knocked { by, .. }] = events[..] else { panic!("{events:?}") };
+        struck_by[by] += 1;
+        arena.roll();
+    }
+    assert!(struck_by[1] > 5 && struck_by[3] > 5, "{struck_by:?}");
+}
+
+#[test]
+fn a_fresh_grip_can_be_neither_knocked_nor_stolen_and_a_partner_never_steals() {
+    let mut arena = carrying(Format::FreeForAll, 0);
+    arena.tongs[0].grace = STEAL_GRACE;
+    arena.tongs[1].position = Vec2::new(30.0, 0.0);
+    arena.step(FRAME, &only(0, HOLD));
+    assert!(arena.is_holding(0));
+
+    for (format, thief, steals) in [(Format::FreeForAll, 1, true), (Format::Teams, 2, false)] {
+        let mut arena = carrying(format, 0);
+        arena.tongs[thief] = Tong { position: Vec2::new(45.0, 45.0), aim: Vec2::NEG_ONE.normalize(), ..arena.tongs[thief] };
+        let mut inputs = only(0, HOLD);
+        inputs[thief] = Some(GRIP);
+        arena.step(FRAME, &inputs);
+        assert_eq!(arena.is_holding(thief), steals, "{format:?}");
+        assert_eq!(arena.is_holding(0), !steals);
+    }
+}
+
+#[test]
+fn two_carriers_who_collide_both_lose_their_patties() {
+    let mut arena = carrying(Format::FreeForAll, 0);
+    arena.tongs[1] = Tong { position: Vec2::new(30.0, 0.0), aim: Vec2::NEG_X, jaws: Jaws::Holding, ..arena.tongs[1] };
+    arena.patties.push(Patty { state: PattyState::Held { seat: 1 }, ..loose(Vec2::ZERO, Vec2::ZERO) });
+    let mut inputs = only(0, HOLD);
+    inputs[1] = Some(HOLD);
+    let events = arena.step(FRAME, &inputs);
+    assert_eq!(events.iter().filter(|event| matches!(event, ArenaEvent::Knocked { .. })).count(), 2);
+    assert!(arena.patties.iter().all(|patty| patty.state == PattyState::Loose));
+}
+
+#[test]
+fn a_carrier_struck_by_one_still_in_its_grace_loses_only_its_own() {
+    let mut arena = carrying(Format::FreeForAll, 0);
+    arena.tongs[1] = Tong { position: Vec2::new(30.0, 0.0), aim: Vec2::NEG_X, jaws: Jaws::Holding, grace: STEAL_GRACE, ..arena.tongs[1] };
+    arena.patties.push(Patty { state: PattyState::Held { seat: 1 }, ..loose(Vec2::ZERO, Vec2::ZERO) });
+    let mut inputs = only(0, HOLD);
+    inputs[1] = Some(HOLD);
+    arena.step(FRAME, &inputs);
+    assert!(!arena.is_holding(0) && arena.is_holding(1));
+    assert_eq!(arena.patties[1].holder(), Some(1));
+}
+
+#[test]
+fn the_points_and_the_lead_win_and_a_tie_plays_on() {
+    let mut arena = arena(Format::FreeForAll);
+    arena.tongs[0].points = ARENA_POINTS - 1;
+    arena.tongs[1].points = ARENA_POINTS - 1;
+    let onto = |side: usize| loose(OUTWARD[side] * (GRATE_DISTANCE - 1.0), OUTWARD[side] * 300.0);
+    arena.patties = vec![onto(0), onto(1)];
+    arena.step(FRAME, &STILL);
+    assert_eq!(points(&arena), [ARENA_POINTS, ARENA_POINTS, 0, 0]);
+    assert_eq!(arena.winners, None);
+    arena.patties = vec![onto(1)];
+    arena.step(FRAME, &STILL);
+    assert_eq!(arena.winners, Some(vec![0]));
+    assert!(arena.step(FRAME, &STILL).is_empty(), "and the match stops");
+
+    let mut arena = self::arena(Format::Teams);
+    for seat in [1, 3] {
+        arena.tongs[seat].points = ARENA_POINTS - 1;
+    }
+    arena.patties = vec![onto(0)];
+    arena.step(FRAME, &STILL);
+    assert_eq!(arena.winners, Some(vec![1, 3]));
+}
+
+#[test]
+fn an_untouched_serve_reaches_no_grill_first_and_every_side_gets_its_turn() {
+    for number in 0..40 {
+        let mut arena = Arena::new(ChaosMode::Normal, Format::FreeForAll, number);
+        let first = arena.served;
+        let patty = arena.serve();
+        let to_rail = PATTY_LIMIT / patty.velocity.abs().max_element();
+        assert!((patty.velocity.abs().min_element() * to_rail) > GRATE_HALF_WIDTH, "{patty:?}");
+        let served: std::collections::BTreeSet<usize> = (0..SEAT_COUNT).map(|_| { arena.serve(); arena.served }).collect();
+        assert_eq!((served.len(), first), (SEAT_COUNT, number as usize % SEAT_COUNT));
     }
 }
 
 #[test]
 fn an_untouched_patty_is_served_again() {
-    let mut arena = arena();
-    arena.patties = vec![Patty { state: PattyState::Flying, ..Patty::serving(0.0) }];
+    let mut arena = arena(Format::FreeForAll);
+    let at_the_grill = Patty { idle_seconds: IDLE_PATTY_SECONDS, ..loose(Vec2::X * (GRATE_DISTANCE - 1.0), Vec2::X * 300.0) };
+    arena.patties = vec![at_the_grill];
+    arena.step(FRAME, &STILL);
+    assert_eq!(arena.tongs[0].points, 1, "but not off a grill it just reached");
+
+    arena.patties = vec![loose(Vec2::ZERO, Vec2::ZERO)];
     for _ in 0..(IDLE_PATTY_SECONDS / FRAME) as u32 + 2 {
-        arena.step(FRAME, &[STILL; SEAT_COUNT]);
+        arena.step(FRAME, &STILL);
     }
     assert!(matches!(arena.patties[0].state, PattyState::Serving { .. }));
 }
 
 #[test]
-fn serves_go_round_the_seats_still_in_and_start_somewhere_else_each_match() {
-    let served = |match_number| {
-        let mut arena = Arena::new(ChaosMode::Normal, match_number);
-        arena.bats[2].lives = 0;
-        (0..6).map(|_| { arena.serve(); arena.served }).collect::<Vec<_>>()
-    };
-    assert_eq!(served(0), [1, 3, 0, 1, 3, 0]);
-    assert_eq!(served(3), [0, 1, 3, 0, 1, 3]);
-    let firsts: std::collections::BTreeSet<usize> = (0..4).map(|number| {
-        let mut arena = Arena::new(ChaosMode::Normal, number);
-        arena.serve();
-        arena.served
-    }).collect();
-    assert_eq!(firsts.len(), SEAT_COUNT);
+fn a_person_can_reach_every_corner_and_no_further() {
+    let mut arena = arena(Format::FreeForAll);
+    for _ in 0..90 {
+        arena.step(FRAME, &[Some(SeatInput { steer: Vec2::ONE, ..IDLE }); SEAT_COUNT]);
+    }
+    assert!(arena.tongs.iter().all(|tong| tong.position == Vec2::splat(TONG_LIMIT)));
 }
 
+/// Whole matches between four computers: they end, no seat or team is favored, and nothing leaves
+/// the court or is held by two.
 #[test]
 fn four_computers_always_finish_and_no_seat_is_favored() {
-    let mut wins = [0; SEAT_COUNT];
-    let mut longest = 0.0_f32;
-    for number in 0..200 {
-        let mut arena = Arena::new(ChaosMode::ALL[number as usize % 4], number / 4);
-        let mut seconds = 0.0;
-        while arena.winners.is_none() {
-            arena.step(FRAME, &[None; SEAT_COUNT]);
-            seconds += FRAME;
-            assert!(seconds < 600.0, "match {number} never ends: {:?}", lives(&arena));
+    for format in Format::ALL {
+        let mut wins = [0; SEAT_COUNT];
+        let (mut longest, mut total, mut knocks) = (0.0_f32, 0.0, 0);
+        const MATCHES: u32 = 200;
+        for number in 0..MATCHES {
+            let mut arena = Arena::new(ChaosMode::ALL[number as usize % 4], format, number / 4);
+            let mut seconds = 0.0;
+            while arena.winners.is_none() {
+                let events = arena.step(FRAME, &[None; SEAT_COUNT]);
+                knocks += events.iter().filter(|event| matches!(event, ArenaEvent::Knocked { .. })).count();
+                seconds += FRAME;
+                assert!(seconds < 600.0, "{format:?} match {number} never ends: {:?}", points(&arena));
+                for patty in &arena.patties {
+                    assert!(patty.position.abs().max_element() <= PATTY_LIMIT + 0.01, "{patty:?}");
+                    assert!(patty.velocity.length() <= MAX_PATTY_SPEED * INSANE_PACE + 0.1);
+                }
+                for seat in 0..SEAT_COUNT {
+                    let held = arena.patties.iter().filter(|patty| patty.holder() == Some(seat)).count();
+                    assert_eq!(held, usize::from(arena.is_holding(seat)));
+                }
+            }
+            longest = longest.max(seconds);
+            total += seconds;
+            for &seat in arena.winners.as_ref().unwrap() {
+                wins[seat] += 1;
+            }
         }
-        longest = longest.max(seconds);
-        for &seat in arena.winners.as_ref().unwrap() {
-            wins[seat] += 1;
-        }
-    }
-    println!("wins {wins:?}, longest {longest:.0} s");
-    assert!(wins.iter().all(|&won| (25..=80).contains(&won)), "{wins:?}");
-}
-
-#[test]
-fn a_person_can_reach_every_part_of_their_counter() {
-    let mut arena = arena();
-    let up = Some(SeatInput { steer: Vec2::ONE, ..SeatInput::default() });
-    for _ in 0..60 {
-        arena.step(FRAME, &[up; SEAT_COUNT]);
-    }
-    for bat in arena.bats {
-        assert_eq!(bat.offset, BAT_TRAVEL);
-        assert_eq!(bat.offset + BAT_HALF_LENGTH, OPENING_HALF);
+        println!("{format:?}: wins {wins:?}, average {:.0} s, longest {longest:.0} s, {:.1} knocks a match", total / MATCHES as f32, knocks as f32 / MATCHES as f32);
+        let fair = if format == Format::Teams { 70..=130 } else { 25..=80 };
+        assert!(wins.iter().all(|won| fair.contains(won)), "{format:?}: {wins:?}");
+        assert!(knocks > 0);
     }
 }

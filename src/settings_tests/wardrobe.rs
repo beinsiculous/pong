@@ -113,7 +113,8 @@ fn both_players_can_change_bow_mid_grab_keep_the_same_aim_and_score() {
         run.steps(60, FRAME);
         assert_eq!(
             (run.game().score.left, run.game().score.right),
-            if side == Side::Left { (1, 0) } else { (0, 1) }
+            if side == Side::Left { (0, 1) } else { (1, 0) },
+            "carried onto its own grill, it is the rival's point"
         );
         assert_eq!(grip(&run, side), tied);
         run.step(FRAME, &[KeyReleased(aim), KeyReleased(home)]);

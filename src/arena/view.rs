@@ -4,51 +4,54 @@
 use engine_core::prelude::*;
 
 use super::sim::*;
-use super::player;
+use super::{player, seat_color_vec};
 use crate::constants::*;
 use crate::gameplay::drive_tong;
-use crate::spawning::{meatball_machine, spawn_effect, tong_machine};
+use crate::spawning::{meatball_machine, spawn_effect, spawn_grill, tong_machine};
 use crate::types::*;
 
 const PANEL: Color = Color::new(0.075, 0.06, 0.12, 0.94);
 const CREAM: Color = Color::new(1.0, 0.96, 0.82, 1.0);
-const FADED: Color = Color::new(0.6, 0.57, 0.62, 1.0);
 
-/// Where a badge rides: behind its tong, on the counter's edge.
-const BADGE_DISTANCE: f32 = ARENA_HALF + 9.0;
+/// How far behind a tong's middle its badge rides, past the hinge.
+const BADGE_DISTANCE: f32 = 50.0;
 const BADGE_TEXT: f32 = 13.0;
-const COUNTER_LINE: f32 = 5.0;
-/// Each side column between the window's edge and the court's badges.
+/// Each side column between the window's edge and the court.
 const COLUMN_WIDTH: f32 = 92.0;
 const CARD_HEIGHT: f32 = 150.0;
 const AIM_LENGTH: f32 = 70.0;
+/// How far from the middle a grill's art stands: its grate over the part of the court that scores.
+const GRILL_DISTANCE: f32 = GRATE_DISTANCE + GOAL_SENSOR_W / 2.0 + GRILL_X - GOAL_SENSOR_X;
+/// Where a grill's label sits, over its hood.
+const LABEL_DISTANCE: f32 = ARENA_HALF - 7.0;
+const RAIL_DEPTH: f32 = 16.0;
 
 /// The entities of one match.
 pub(super) struct ArenaCast {
     pub(super) tongs: [EntityId; SEAT_COUNT],
     controls: [TongControl; SEAT_COUNT],
     patties: Vec<EntityId>,
-    pub(super) rails: [EntityId; SEAT_COUNT],
-    pub(super) posts: [EntityId; SEAT_COUNT],
+    /// The grill on each side of the court, where one stands.
+    pub(super) grills: [Option<EntityId>; SEAT_COUNT],
+    rails: [EntityId; SEAT_COUNT],
 }
 
 impl ArenaCast {
     pub(super) fn despawn(self, world: &mut World) {
-        for entity in self.tongs.into_iter().chain(self.patties).chain(self.rails).chain(self.posts) {
+        for entity in self.tongs.into_iter().chain(self.patties).chain(self.grills.into_iter().flatten()).chain(self.rails) {
             world.remove_entity(&entity).ok();
         }
     }
 
     /// Put every entity where the rules say it is.
     pub(super) fn follow(&mut self, world: &mut World, rules: &Arena) {
-        for seat in 0..SEAT_COUNT {
-            place(world, self.tongs[seat], rules.bat_position(seat));
-            // Open to catch, shut on the patty and shut to bat.
-            let jaw = if matches!(rules.bats[seat].jaws, Jaws::Snapping { .. }) { Jaw::Open } else { Jaw::Closed };
+        for (seat, tong) in rules.tongs.iter().enumerate() {
+            place(world, self.tongs[seat], tong.position);
+            if let Some(transform) = world.get_mut::<Transform2D>(self.tongs[seat]) {
+                transform.rotation = Vec2::Y.angle_to(tong.aim);
+            }
+            let jaw = if tong.is_gripping() { Jaw::Closed } else { Jaw::Open };
             drive_tong(world, self.tongs[seat], &mut self.controls[seat], jaw, None);
-            let alive = rules.is_alive(seat);
-            set_sprites_visible(world, [self.tongs[seat]], alive);
-            set_sprites_visible(world, [self.rails[seat]], !alive);
         }
         for (&entity, patty) in self.patties.iter().zip(&rules.patties) {
             place(world, entity, patty.position);
@@ -70,13 +73,8 @@ impl PongGame {
     pub(super) fn spawn_arena_cast(&self, world: &mut World, rules: &Arena) -> ArenaCast {
         let tongs = std::array::from_fn(|seat| {
             let (spec, sheet) = if stands_left(seat) { (&TONG_LEFT, &self.sheets.plain_tongs[0]) } else { (&TONG_RIGHT, &self.sheets.plain_tongs[1]) };
-            let machine = tong_machine(Facing::Up, Jaw::Closed);
-            let tong = spawn_effect(world, &format!("Arena Tong {}", seat + 1), spec, sheet, Vec2::ZERO, machine, None);
-            if let Some(transform) = world.get_mut::<Transform2D>(tong) {
-                transform.scale *= BAT_SCALE;
-                transform.rotation = counter_angle(seat);
-            }
-            tong
+            let machine = tong_machine(Facing::Up, Jaw::Open);
+            spawn_effect(world, &format!("Arena Tong {}", seat + 1), spec, sheet, Vec2::ZERO, machine, None)
         });
         let patties = (0..rules.patties.len())
             .map(|index| {
@@ -84,13 +82,25 @@ impl PongGame {
                 spawn_effect(world, &name, &MEATBALL, &self.sheets.meatball, Vec2::ZERO, meatball_machine(), None)
             })
             .collect();
-        let rails = std::array::from_fn(|seat| {
-            let center = OUTWARD[seat] * (ARENA_HALF - RAIL_DEPTH / 2.0);
-            self.spawn_edging(world, &format!("Arena Rail {}", seat + 1), center, Vec2::new(2.0 * OPENING_HALF, RAIL_DEPTH), counter_angle(seat) + std::f32::consts::FRAC_PI_2)
+        let grills = std::array::from_fn(|side| {
+            rules.format.owners(side).next()?;
+            // The left grill's hood is on its left and the right one's on its right; the top and
+            // bottom are those two turned, so every hood stands outside.
+            let is_left_art = side == 0 || side == 2;
+            let (spec, sheet) = if is_left_art { (&GRILL_LEFT, &self.sheets.grill_left) } else { (&GRILL_RIGHT, &self.sheets.grill_right) };
+            let grill = spawn_grill(world, &format!("Arena Grill {}", side + 1), 0.0, spec, sheet);
+            place(world, grill, OUTWARD[side] * GRILL_DISTANCE);
+            if let Some(transform) = world.get_mut::<Transform2D>(grill) {
+                transform.rotation = if side < 2 { 0.0 } else { -std::f32::consts::FRAC_PI_2 };
+            }
+            Some(grill)
         });
-        let posts = [Vec2::new(1.0, 1.0), Vec2::new(1.0, -1.0), Vec2::new(-1.0, 1.0), Vec2::new(-1.0, -1.0)]
-            .map(|corner| self.spawn_edging(world, "Arena Post", corner * (OPENING_HALF + CORNER_SIZE / 2.0), Vec2::splat(CORNER_SIZE), 0.0));
-        let mut cast = ArenaCast { tongs, controls: [TongControl::new(Facing::Up); SEAT_COUNT], patties, rails, posts };
+        let rails = std::array::from_fn(|side| {
+            let turn = if side < 2 { std::f32::consts::FRAC_PI_2 } else { 0.0 };
+            let size = Vec2::new(2.0 * (ARENA_HALF + RAIL_DEPTH), RAIL_DEPTH);
+            self.spawn_edging(world, &format!("Arena Rail {}", side + 1), OUTWARD[side] * (ARENA_HALF + RAIL_DEPTH / 2.0), size, turn)
+        });
+        let mut cast = ArenaCast { tongs, controls: [TongControl::new(Facing::Up); SEAT_COUNT], patties, grills, rails };
         cast.follow(world, rules);
         cast
     }
@@ -114,7 +124,7 @@ impl PongGame {
             .tr(ctx.touch.wording("arena.join", "arena.join_touch"))
             .replace("{p2_left}", &binding(GameAction::MoveLeft))
             .replace("{p2_right}", &binding(GameAction::MoveRight));
-        let empty = ctx.strings.tr("arena.empty").to_string();
+        let empty = ctx.strings.tr(if self.settings.format == Format::Teams { "arena.empty_teams" } else { "arena.empty" }).to_string();
         draw_party_lobby(ctx.ui, ctx.window_size, ctx.touch.menu_scale(), &self.arena.seats, [&join, &empty], self.player_font.handle());
     }
 
@@ -126,68 +136,98 @@ impl PongGame {
         for x in [view.x, view.right() - COLUMN_WIDTH] {
             ctx.ui.rect(Rect::new(x, view.y, COLUMN_WIDTH, view.height), PANEL);
         }
+        for side in 0..SEAT_COUNT {
+            self.draw_grill_mark(ctx, &camera, rules, side);
+        }
         for seat in 0..SEAT_COUNT {
-            if rules.is_alive(seat) {
-                self.draw_counter(ctx, &camera, rules, seat);
-            }
+            self.draw_tong_mark(ctx, &camera, rules, seat);
             self.draw_card(ctx, view, rules, seat);
         }
         if let Some(winners) = &rules.winners {
-            self.draw_result(ctx, winners, playing.cpu_won);
+            self.draw_result(ctx, rules.format, winners, playing.cpu_won);
         } else if rules.is_opening() {
-            self.draw_opening(ctx);
+            self.draw_opening(ctx, rules.format);
         }
         self.draw_pause(ctx);
     }
 
-    /// A living seat's counter edge, the badge behind its tong, and its aim while it holds.
-    fn draw_counter(&self, ctx: &mut GameContext, camera: &Camera, rules: &Arena, seat: usize) {
-        let color = seat_color(player(seat));
-        let out = OUTWARD[seat];
-        let line = Vec2::new(COUNTER_LINE, COUNTER_LINE) + along(seat) * (2.0 * OPENING_HALF - COUNTER_LINE);
-        let edge = camera.world_to_screen(out * (ARENA_HALF - COUNTER_LINE / 2.0));
-        ctx.ui.rect(centered(edge, line * camera.zoom), Color::new(color.r * 0.6, color.g * 0.6, color.b * 0.6, 0.9));
+    /// Whose grill this is: a frame in the owner's color around the part that scores, bright while
+    /// the owner has a patty to bring to it, and the owner's name on the hood.
+    fn draw_grill_mark(&self, ctx: &mut GameContext, camera: &Camera, rules: &Arena, side: usize) {
+        let Some(owner) = rules.format.owners(side).next() else { return };
+        let color = self.side_color(owner);
+        let is_wanted = rules.format.owners(side).any(|seat| rules.is_holding(seat));
+        // Never the badge's exact color: that color on the court means the player.
+        let shade = if is_wanted { 0.95 } else { 0.6 };
+        let color = Color::new(color.r * shade, color.g * shade, color.b * shade, 1.0);
+        let (out, side_way) = (OUTWARD[side], along(side));
+        let depth = ARENA_HALF - GRATE_DISTANCE;
+        let size = out.abs() * depth + side_way * 2.0 * GRATE_HALF_WIDTH;
+        let frame = centered(camera.world_to_screen(out * (GRATE_DISTANCE + depth / 2.0)), size * camera.zoom);
+        ctx.ui.rect_border(frame, color, if is_wanted { 5.0 } else { 3.0 }, 4.0);
 
-        let badge = out * BADGE_DISTANCE + along(seat) * rules.bats[seat].offset;
-        draw_seat_badge(ctx.ui, camera.world_to_screen(badge), player(seat), BADGE_TEXT * camera.zoom, self.player_font.handle());
+        let label = match rules.format {
+            Format::FreeForAll => seat_label(player(owner)),
+            Format::Teams => (team(owner) + 1).to_string(),
+        };
+        let plate = centered(camera.world_to_screen(out * LABEL_DISTANCE), Vec2::new(34.0, 20.0) * camera.zoom);
+        ctx.ui.rect_rounded(plate, PANEL, 4.0);
+        self.plain_label(ctx, &label, plate, CREAM, 14.0 * camera.zoom);
+    }
 
+    /// The badge behind a tong, ringed in its team's color, and its aim while it holds.
+    fn draw_tong_mark(&self, ctx: &mut GameContext, camera: &Camera, rules: &Arena, seat: usize) {
+        let tong = rules.tongs[seat];
+        let badge = camera.world_to_screen(tong.position - tong.aim * BADGE_DISTANCE);
+        let area = draw_seat_badge(ctx.ui, badge, player(seat), BADGE_TEXT * camera.zoom, self.player_font.handle());
+        if rules.format == Format::Teams {
+            let ring = Rect::new(area.x - 5.0, area.y - 5.0, area.width + 10.0, area.height + 10.0);
+            ctx.ui.rect_border(ring, self.side_color(seat), 3.0, 6.0);
+        }
         if rules.is_holding(seat) {
-            let from = rules.bat_position(seat) - out * (BAT_DISTANCE - OPENING_HALF);
-            let to = from + rules.throw_direction(seat) * AIM_LENGTH;
-            let (from, to) = (camera.world_to_screen(from), camera.world_to_screen(to));
+            let from = tong.position + tong.aim * (GRIP_REACH + BALL_RADIUS);
+            let (from, to) = (camera.world_to_screen(from), camera.world_to_screen(from + tong.aim * AIM_LENGTH));
             ctx.ui.line(from, to, CREAM, 3.0);
             ctx.ui.circle(to, 5.0, CREAM);
         }
     }
 
-    /// A seat's place, name and lives, in the side columns: players one and three on the left.
+    /// The color a seat plays under: its own, or its team's.
+    fn side_color(&self, seat: usize) -> Color {
+        let color = match self.settings.format {
+            Format::FreeForAll => seat_color_vec(seat),
+            Format::Teams => [LEFT_COLOR, RIGHT_COLOR][team(seat)],
+        };
+        Color::new(color.x, color.y, color.z, 1.0)
+    }
+
+    /// A seat's name, points and side, in the side columns: players one and three on the left.
     fn draw_card(&self, ctx: &mut GameContext, view: Rect, rules: &Arena, seat: usize) {
         let left = if stands_left(seat) { view.x + 4.0 } else { view.right() - COLUMN_WIDTH + 4.0 };
         let top = view.center().y + if seat < 2 { -CARD_HEIGHT - 12.0 } else { 12.0 };
         let card = Rect::new(left, top, COLUMN_WIDTH - 8.0, CARD_HEIGHT);
-        let alive = rules.is_alive(seat);
-        let color = seat_color(player(seat));
-        ctx.ui.rect_border(card, if alive { color } else { FADED }, 2.0, 8.0);
+        let color = self.side_color(seat);
+        ctx.ui.rect_border(card, color, 2.0, 8.0);
 
         let row = |offset: f32, height: f32| Rect::new(card.x, card.y + offset, card.width, height);
-        let ink = if alive { CREAM } else { FADED };
-        self.plain_label(ctx, &seat_label(player(seat)), row(8.0, 26.0), ink, 22.0);
-        let name = ctx.strings.tr(["arena.left", "arena.right", "arena.top", "arena.bottom"][seat]).to_string();
-        let fitted = ((card.width - 8.0) / ctx.ui.measure_text_styled(&name, 13.0).x.max(1.0)).min(1.0) * 13.0;
-        ctx.ui.label_in_bounds_styled(&name, row(34.0, 18.0), TextAlign::Center, ink, fitted, 0.0);
-
-        self.plain_label(ctx, &rules.bats[seat].lives.to_string(), row(56.0, 38.0), ink, 32.0);
-        for life in 0..ARENA_LIVES {
-            let center = Vec2::new(card.x + card.width / 2.0 + (life as f32 - (ARENA_LIVES - 1) as f32 / 2.0) * 14.0, card.y + 106.0);
-            ctx.ui.circle(center, 5.0, if life < rules.bats[seat].lives { color } else { Color::new(0.25, 0.22, 0.3, 1.0) });
-        }
-        let status = match (alive, self.arena.seats.is_present(player(seat))) {
-            (false, _) => "arena.out",
-            (true, false) => "hud.cpu",
-            (true, true) => return,
+        self.plain_label(ctx, &seat_label(player(seat)), row(8.0, 26.0), CREAM, 22.0);
+        let place = match rules.format {
+            Format::FreeForAll => ctx.strings.tr(["arena.left", "arena.right", "arena.top", "arena.bottom"][seat]).to_string(),
+            Format::Teams => ctx.strings.tr("arena.team").replace("{n}", &(team(seat) + 1).to_string()),
         };
-        let status = ctx.strings.tr(status).to_string();
-        ctx.ui.label_in_bounds_styled(&status, row(118.0, 24.0), TextAlign::Center, ink, 16.0, 0.0);
+        let fitted = ((card.width - 8.0) / ctx.ui.measure_text_styled(&place, 13.0).x.max(1.0)).min(1.0) * 13.0;
+        self.plain_label(ctx, &place, row(34.0, 18.0), CREAM, fitted);
+
+        let points = rules.tongs[seat].points;
+        self.plain_label(ctx, &points.to_string(), row(56.0, 38.0), CREAM, 32.0);
+        for point in 0..ARENA_POINTS {
+            let center = Vec2::new(card.x + card.width / 2.0 + (point as f32 - (ARENA_POINTS - 1) as f32 / 2.0) * 10.5, card.y + 106.0);
+            ctx.ui.circle(center, 4.0, if point < points { color } else { Color::new(0.25, 0.22, 0.3, 1.0) });
+        }
+        if !self.arena.seats.is_present(player(seat)) {
+            let status = ctx.strings.tr("hud.cpu").to_string();
+            ctx.ui.label_in_bounds_styled(&status, row(118.0, 24.0), TextAlign::Center, CREAM, 16.0, 0.0);
+        }
     }
 
     /// Numbers stay in the game's own font: Pirate's draws a 1 as a tick.
@@ -198,11 +238,13 @@ impl PongGame {
         }
     }
 
-    fn draw_opening(&self, ctx: &mut GameContext) {
+    fn draw_opening(&self, ctx: &mut GameContext, format: Format) {
         let center = ctx.game_ui_bounds().center();
+        let rule = if format == Format::Teams { "arena.rule_teams" } else { "arena.rule" };
+        // Between the tongs that start left and right, clear of the patty in the middle.
         let panel = Rect::new(center.x - 205.0, center.y - 160.0, 410.0, 122.0);
         ctx.ui.rect_rounded(panel, PANEL, 12.0);
-        for (index, (key, size)) in [("arena.rule", 22.0), ("arena.lives", 16.0), ("arena.slide", 15.0), ("arena.grip", 15.0)].into_iter().enumerate() {
+        for (index, (key, size)) in [(rule, 22.0), ("arena.points", 16.0), ("arena.grip", 15.0), ("arena.knock", 15.0)].into_iter().enumerate() {
             let line = ctx.strings.tr(key).to_string();
             let fitted = ((panel.width - 20.0) / ctx.ui.measure_text_styled(&line, size).x.max(1.0)).min(1.0) * size;
             let row = Rect::new(panel.x, panel.y + 8.0 + 27.0 * index as f32, panel.width, 27.0);
@@ -210,12 +252,12 @@ impl PongGame {
         }
     }
 
-    fn draw_result(&self, ctx: &mut GameContext, winners: &[usize], cpu_won: bool) {
-        let names = winners.iter().map(|seat| (seat + 1).to_string()).collect::<Vec<_>>().join(" + P");
-        let key = match winners {
-            [_] if cpu_won => "arena.cpu_wins",
-            [_] => "arena.wins",
-            _ => "arena.shared",
+    fn draw_result(&self, ctx: &mut GameContext, format: Format, winners: &[usize], cpu_won: bool) {
+        let first = winners.first().copied().unwrap_or(0);
+        let (key, names) = match format {
+            Format::Teams => ("arena.team_wins", (team(first) + 1).to_string()),
+            Format::FreeForAll if cpu_won => ("arena.cpu_wins", (first + 1).to_string()),
+            Format::FreeForAll => ("arena.wins", (first + 1).to_string()),
         };
         let title = ctx.strings.tr(key).replace("{n}", &names);
         let again = match ctx.touch.label(GameAction::Action1) {
@@ -229,11 +271,6 @@ impl PongGame {
         panel.line(ctx.ui, y, &again, &style);
         panel.hint(ctx.ui, &hint, &style);
     }
-}
-
-/// The turn that lays a tong, drawn standing, along its counter.
-fn counter_angle(seat: usize) -> f32 {
-    if seat < 2 { 0.0 } else { std::f32::consts::FRAC_PI_2 }
 }
 
 /// Players one and three have the left tong's art and the left column's cards.

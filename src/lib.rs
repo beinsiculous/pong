@@ -16,6 +16,7 @@ mod title_screen_tests;
 mod effects;
 mod gameplay;
 mod jaw;
+mod knock;
 mod menu;
 mod music;
 #[cfg(test)]
@@ -166,6 +167,7 @@ impl Game for PongGame {
         match self.state.clone() {
             GameState::TitleScreen { selection } => self.update_title_input(ctx, selection),
             GameState::DifficultySelect { selection } => self.update_difficulty_input(ctx, selection),
+            GameState::FormatSelect { selection } => self.update_format_input(ctx, selection),
             GameState::ChaosSelect { selection } => self.update_chaos_input(ctx, selection),
             GameState::Achievements => self.update_achievements_input(ctx),
             GameState::Arena => self.update_arena(ctx),
