@@ -12,7 +12,9 @@ use crate::types::*;
 pub(crate) enum TitleItem {
     SinglePlayer,
     TwoPlayer,
+    Arena,
     Achievements,
+    Players,
     Settings,
     Language,
     Exit,
@@ -22,7 +24,9 @@ pub(crate) enum TitleItem {
 pub(crate) const TITLE_ITEMS: &[TitleItem] = &[
     TitleItem::SinglePlayer,
     TitleItem::TwoPlayer,
+    TitleItem::Arena,
     TitleItem::Achievements,
+    TitleItem::Players,
     TitleItem::Settings,
     TitleItem::Language,
     TitleItem::Exit,
@@ -31,6 +35,8 @@ pub(crate) const TITLE_ITEMS: &[TitleItem] = &[
 pub(crate) const TITLE_ITEMS: &[TitleItem] = &[
     TitleItem::SinglePlayer,
     TitleItem::TwoPlayer,
+    TitleItem::Arena,
+    TitleItem::Players,
     TitleItem::Settings,
     TitleItem::Language,
     TitleItem::Exit,
@@ -48,11 +54,11 @@ pub(crate) fn title_index(item: TitleItem) -> u8 {
 pub(crate) fn achievements_panel(title: &str, window_size: Vec2) -> MenuPanel {
     MenuPanel::new(title, window_size / 2.0, window_size.x - 120.0, 15)
 }
-pub(crate) fn difficulty_panel(title: &str, window_size: Vec2) -> MenuPanel {
-    MenuPanel::new(title, window_size / 2.0, 360.0, 3)
+pub(crate) fn difficulty_panel(title: &str, window_size: Vec2, menu_scale: f32) -> MenuPanel {
+    MenuPanel::new(title, window_size / 2.0, 360.0, 3).scaled(menu_scale)
 }
-pub(crate) fn chaos_panel(title: &str, window_size: Vec2) -> MenuPanel {
-    MenuPanel::new(title, window_size / 2.0, 400.0, 4)
+pub(crate) fn chaos_panel(title: &str, window_size: Vec2, menu_scale: f32) -> MenuPanel {
+    MenuPanel::new(title, window_size / 2.0, 400.0, 4).scaled(menu_scale)
 }
 
 const JAWS_SETTING: &str = "jaws";
@@ -107,8 +113,8 @@ impl PongGame {
             }
             return;
         }
-        let input = MenuInput::read(ctx.input);
-        let mouse = title_layout("", ctx.window_size, self.title_art.as_ref(), &crate::constants::TITLE_MENU)
+        let input = MenuInput::read_first_seats(ctx.input, CLASSIC_SEATS);
+        let mouse = title_layout("", ctx.window_size, self.title_art.as_ref(), &crate::constants::TITLE_MENU, ctx.touch.menu_scale())
             .panel
             .mouse_select(ctx.input);
         let selection = mouse.hovered.unwrap_or(selection);
@@ -133,10 +139,18 @@ impl PongGame {
                     self.settings.mode = GameMode::TwoPlayer;
                     self.state = GameState::ChaosSelect { selection: 0 };
                 }
+                TitleItem::Arena => {
+                    self.settings.mode = GameMode::Arena;
+                    self.state = GameState::ChaosSelect { selection: 0 };
+                }
                 TitleItem::Achievements => {
                     self.achievements_scroll = 0.0;
                     self.state = GameState::Achievements;
                 }
+                TitleItem::Players if local_confirm => {
+                    self.open_players(ctx, engine_core::players_menu::Entry::Title);
+                }
+                TitleItem::Players => {}
                 TitleItem::Settings if local_confirm => {
                     self.settings_menu.open();
                     // From this frame on, so the editor's own shortcuts never act behind it.
@@ -157,7 +171,7 @@ impl PongGame {
     }
 
     pub(crate) fn update_achievements_input(&mut self, ctx: &mut GameContext) {
-        let input = MenuInput::read(ctx.input);
+        let input = MenuInput::read_first_seats(ctx.input, CLASSIC_SEATS);
         // The page is taller than the window: W/S (or a pad) scroll it.
         const SCROLL_STEP: f32 = 36.0;
         if input.down {
@@ -180,8 +194,8 @@ impl PongGame {
     }
 
     pub(crate) fn update_difficulty_input(&mut self, ctx: &mut GameContext, selection: u8) {
-        let input = MenuInput::read(ctx.input);
-        let mouse = difficulty_panel("", ctx.window_size).mouse_select(ctx.input);
+        let input = MenuInput::read_first_seats(ctx.input, CLASSIC_SEATS);
+        let mouse = difficulty_panel("", ctx.window_size, ctx.touch.menu_scale()).mouse_select(ctx.input);
         let selection = mouse.hovered.unwrap_or(selection);
         let mut selection = input.navigate(selection, 3);
         if let Some(row) = mouse.clicked {
@@ -202,9 +216,22 @@ impl PongGame {
         }
     }
 
+    /// The window the chaos menu is laid out in: all of it, or what the arena's lobby leaves.
+    pub(crate) fn chaos_menu_window(&self, ctx: &GameContext) -> Vec2 {
+        match self.settings.mode {
+            GameMode::Arena => window_above_party_lobby(ctx.window_size, ctx.touch.menu_scale()),
+            _ => ctx.window_size,
+        }
+    }
+
     pub(crate) fn update_chaos_input(&mut self, ctx: &mut GameContext, selection: u8) {
-        let input = MenuInput::read(ctx.input);
-        let mouse = chaos_panel("", ctx.window_size).mouse_select(ctx.input);
+        let is_lobby = self.settings.mode == GameMode::Arena;
+        if is_lobby {
+            self.arena.seats.update(ctx.input, ctx.players, true);
+        }
+        // A party's room is filling here, so one guest's early press must not start or leave it.
+        let input = if is_lobby { MenuInput::read_local(ctx.input) } else { MenuInput::read_first_seats(ctx.input, CLASSIC_SEATS) };
+        let mouse = chaos_panel("", self.chaos_menu_window(ctx), ctx.touch.menu_scale()).mouse_select(ctx.input);
         let count = ChaosMode::ALL.len() as u8;
         let selection = mouse.hovered.unwrap_or(selection);
         let mut selection = input.navigate(selection, count);
@@ -214,6 +241,7 @@ impl PongGame {
         self.state = GameState::ChaosSelect { selection };
 
         if input.back {
+            self.arena.seats.forget_local_partner();
             self.state = GameState::TitleScreen { selection: 0 };
         } else if input.confirm || mouse.clicked.is_some() {
             self.settings.chaos = ChaosMode::ALL[selection as usize];

@@ -2,27 +2,43 @@
   "name": "rubber_bass",
   "sample_rate": 32000,
   "seed": 4100,
-  "gain": 0.34,
+  "gain": 0.3,
   "duration_seconds": 0.8,
   "pitch_tracking": true,
+  "envelope": {
+    "attack_seconds": 0.002,
+    "decay_seconds": 0.18,
+    "sustain_level": 0.12,
+    "release_seconds": 0.04
+  },
+  "oscillator_mode": "mix",
   "oscillators": [
     {
       "waveform": "saw",
       "start_frequency_hz": 440.0,
       "end_frequency_hz": 440.0,
-      "amplitude": 1.0
+      "amplitude": 1.0,
+      "detune_cents": 0.0
     }
   ],
-  "envelope": {
+  "filter": {
+    "mode": "low_pass",
+    "cutoff_hz": 950.0,
+    "envelope_amount": 2.1,
+    "resonance": 0.58,
+    "stages": 4,
+    "key_tracking": true,
+    "key_tracking_ratio": 0.85
+  },
+  "filter_envelope": {
     "attack_seconds": 0.002,
-    "decay_seconds": 0.18,
-    "sustain_level": 0.0,
+    "decay_seconds": 0.15,
+    "sustain_level": 0.12,
     "release_seconds": 0.04
   },
-  "filter": {
-    "cutoff_hz": 700.0,
-    "envelope_amount": 2.5,
-    "resonance": 0.25,
-    "stages": 2
+  "waveshaper": {
+    "drive": 2.2,
+    "contour": 0.0,
+    "level": 0.62
   }
 }

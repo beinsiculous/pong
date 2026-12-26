@@ -8,6 +8,7 @@
 //! window, `web_entry.rs` for the browser's editor bundle.
 
 mod achievements;
+mod arena;
 mod constants;
 mod controls;
 #[cfg(test)]
@@ -23,7 +24,12 @@ mod music_tests;
 mod settings_tests;
 mod power_ups;
 mod spawning;
+#[cfg(test)]
+mod touch_tests;
 mod types;
+mod wardrobe;
+mod grips;
+mod player_labels;
 mod ui;
 
 #[cfg(target_arch = "wasm32")]
@@ -53,15 +59,18 @@ pub fn game_config(asset_base: &str) -> GameConfig {
         // The art is 1x with nearest filtering, so snapping every sprite's origin to a
         // whole device pixel is what keeps it crisp at this window size (D1).
         .with_pixel_snap(true)
+        .with_min_playfield_size()
         .with_startup_splashes(STARTUP_CARDS)
         .with_window_icon(WINDOW_ICON)
         .with_asset_base_path(asset_base)
+        .with_touch_controls(
+            TouchControls::new(TouchLayout::MoveAimAction)
+                .with_button(GameAction::Action1, "Grip"),
+        )
         .with_default_bindings(controls::default_bindings())
 }
 
-/// Load one synced sheet by the path its spec names. Fail-loud: the sheets ship with
-/// the game, so a missing or malformed one is a broken build rather than a game that
-/// silently draws nothing.
+/// Required sheets must load at boot. The wardrobe handles missing optional grips.
 fn load_sheet(assets: &mut AssetManager, spec: &SheetSpec) -> SpriteSheet {
     assets
         .load_sprite_sheet(spec.path)
@@ -81,17 +90,20 @@ impl Game for PongGame {
         let font_path = std::path::Path::new(ctx.assets.base_path()).join("fonts/font.ttf");
         if let Ok(font) = ctx.ui.load_font_file(&font_path.to_string_lossy()) {
             ctx.ui.set_default_font(font);
-            self.score_font = Some(font);
+            self.player_font = engine_core::players_menu::names::PlayerFont::capture(ctx.ui);
         }
 
         let tex = ctx.assets.create_solid_color(1, 1, [255, 255, 255, 255]).unwrap();
         self.sheets.white = tex.id;
         self.title_art = TitleArt::load(ctx.assets, TITLE_ART);
 
-        // Every sheet's path, cell and measured anchor is in `constants.rs`'s sheets
-        // block; the PNG and its sidecar are the synced copies under `assets/sprites/`.
+        // The same sheet serves both seats because it contains both jaw facings.
         self.sheets.tong_left = load_sheet(ctx.assets, &TONG_LEFT);
-        self.sheets.tong_right = load_sheet(ctx.assets, &TONG_RIGHT);
+        self.sheets.tong_right = self.sheets.tong_left.clone();
+        // The second sheet is optional on the web, as every outfit is.
+        let second = ctx.assets.load_sprite_sheet(TONG_RIGHT.path).unwrap_or_else(|_| self.sheets.tong_left.clone());
+        self.sheets.plain_tongs = [self.sheets.tong_left.clone(), second];
+        self.wardrobe = Some(grips::load(ctx, &self.sheets.tong_left, "tong"));
         self.sheets.burger = load_sheet(ctx.assets, &BURGER);
         self.sheets.meatball = load_sheet(ctx.assets, &MEATBALL);
         self.sheets.grill_left = load_sheet(ctx.assets, &GRILL_LEFT);
@@ -123,7 +135,9 @@ impl Game for PongGame {
             ctx.world, "Left Grill", -GRILL_X, &GRILL_LEFT, &self.sheets.grill_left));
         self.playfield.right_grill = Some(spawn_grill(
             ctx.world, "Right Grill", GRILL_X, &GRILL_RIGHT, &self.sheets.grill_right));
-        self.balls.primary = Some(self.spawn_ball(ctx.world, "Ball"));
+        let primary_ball = self.spawn_ball(ctx.world, "Ball");
+        self.balls.primary = Some(primary_ball);
+        self.initial_primary_ball = Some(primary_ball);
 
         self.playfield.left_goal = Some(spawn_goal_sensor(ctx.world, "Left Goal", -GOAL_SENSOR_X));
         self.playfield.right_goal = Some(spawn_goal_sensor(ctx.world, "Right Goal", GOAL_SENSOR_X));
@@ -141,11 +155,20 @@ impl Game for PongGame {
         self.frame_count = self.frame_count.wrapping_add(1);
         self.music.update(ctx);
 
+        if self.update_players(ctx) {
+            if self.pause.is_active() {
+                ctx.time_scale = self.pause.time_scale();
+                self.emit_collider_overlay(ctx);
+            }
+            self.draw_ui(ctx);
+            return;
+        }
         match self.state.clone() {
             GameState::TitleScreen { selection } => self.update_title_input(ctx, selection),
             GameState::DifficultySelect { selection } => self.update_difficulty_input(ctx, selection),
             GameState::ChaosSelect { selection } => self.update_chaos_input(ctx, selection),
             GameState::Achievements => self.update_achievements_input(ctx),
+            GameState::Arena => self.update_arena(ctx),
             _ => self.update_gameplay(ctx),
         }
 
@@ -153,5 +176,32 @@ impl Game for PongGame {
         controls::settle(ctx.players);
         self.update_entity_visibility(ctx);
         self.draw_ui(ctx);
+    }
+
+    fn on_play_stopped(&mut self, ctx: &mut GameContext) {
+        self.pause.close();
+        self.settings_menu.close();
+        if let Some(wardrobe) = &mut self.wardrobe {
+            wardrobe.close(ctx);
+        }
+        self.arena.forget_match();
+        self.physics.clear();
+        self.music.reset_movement();
+        self.playfield.dancers.clear();
+        self.transient_visuals.clear();
+        self.balls.extras.clear();
+        self.balls.before_boost.clear();
+        self.balls.speed_mult.clear();
+        // A Ridiculous match may have promoted an extra ball into `primary`;
+        // restore the original primary ball entity ID from `init()` without
+        // relying on editable `Name` components.
+        let world_entities = ctx.world.entities();
+        self.balls.primary = self
+            .initial_primary_ball
+            .filter(|entity| world_entities.contains(entity));
+        self.power_ups = PowerUpState::default();
+        self.tongs = Tongs::default();
+        self.score.reset();
+        self.state = GameState::TitleScreen { selection: 0 };
     }
 }

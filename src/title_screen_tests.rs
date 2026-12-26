@@ -28,7 +28,7 @@ fn the_synced_art_and_the_menu_fit_the_window_with_the_menu_under_the_arts_conte
     assert!(art.content_bottom() <= CONTENT_BOTTOM_CEILING);
     let window = Vec2::new(WIN_W, WIN_H);
     for rows in [TITLE_MENU.fit_rows, TITLE_MENU.fit_rows - 1] {
-        let layout = title_layout("", window, Some(&art), &TitleMenu { rows, ..TITLE_MENU });
+        let layout = title_layout("", window, Some(&art), &TitleMenu { rows, ..TITLE_MENU }, 1.0);
         let art_box = layout.art.expect("the window has room for the art");
         assert!(art_box.x >= 0.0 && art_box.x + art_box.width <= window.x && art_box.y == 0.0, "{rows} rows");
         let panel = layout.panel.panel_rect();
@@ -56,4 +56,64 @@ fn the_art_draws_on_the_title_screen_only_and_again_on_returning_to_it() {
     harness.game_mut().state = GameState::TitleScreen { selection: 0 };
     harness.step(1.0 / 60.0, &[]);
     assert!(draws_art(&harness), "back on the title screen, it draws again");
+}
+
+#[cfg(feature = "editor")]
+#[test]
+fn editor_stop_then_play_runs_two_clean_two_player_cycles() {
+    use editor_integration::EditorGame;
+    use engine_core::test_support::InputEvent;
+
+    const FRAME: f32 = 1.0 / 60.0;
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    let config = crate::game_config(assets.to_str().expect("the asset path is UTF-8"));
+    let prefs = std::env::temp_dir().join("insiculous_pong_editor_stop_play_test.json");
+    let editor = EditorGame::new(PongGame::default()).with_prefs_path(prefs);
+    let mut harness = GameHarness::new(editor, config);
+    harness.step(FRAME, &[]);
+
+    // Rename the initial Ball in the editor to verify Stop/Play rebinding never
+    // depends on editable display names.
+    let initial_ball = harness.game().inner().balls.primary.expect("initial ball");
+    if let Some(name) = harness.world_mut().get_mut::<Name>(initial_ball) {
+        name.0 = "Custom Patty".to_string();
+    }
+
+    let tap = |harness: &mut GameHarness<EditorGame<PongGame>>, key: KeyCode| {
+        harness.step(FRAME, &[InputEvent::KeyPressed(key)]);
+        harness.step(FRAME, &[InputEvent::KeyReleased(key)]);
+    };
+
+    for cycle in 1..=2 {
+        tap(&mut harness, KeyCode::F5);
+        harness.steps(2, FRAME);
+        assert_eq!(harness.game().inner().state, GameState::TitleScreen { selection: 0 }, "cycle {cycle}");
+        tap(&mut harness, KeyCode::ArrowDown);
+        tap(&mut harness, KeyCode::Enter);
+        tap(&mut harness, KeyCode::Enter);
+        harness.steps(4, FRAME);
+        assert_eq!(harness.game().inner().state, GameState::Serving, "cycle {cycle} entered match");
+        let primary = harness.game().inner().balls.primary.expect("primary ball");
+        assert!(harness.world().validate_entity(&primary).is_ok());
+
+        harness.step(
+            FRAME,
+            &[
+                InputEvent::KeyPressed(KeyCode::ControlLeft),
+                InputEvent::KeyPressed(KeyCode::ShiftLeft),
+            ],
+        );
+        harness.step(FRAME, &[InputEvent::KeyPressed(KeyCode::KeyP)]);
+        harness.step(
+            FRAME,
+            &[
+                InputEvent::KeyReleased(KeyCode::KeyP),
+                InputEvent::KeyReleased(KeyCode::ShiftLeft),
+                InputEvent::KeyReleased(KeyCode::ControlLeft),
+            ],
+        );
+        harness.step(FRAME, &[]);
+        assert_eq!(harness.game().inner().state, GameState::TitleScreen { selection: 0 });
+        assert!(harness.game().inner().balls.primary.is_some());
+    }
 }

@@ -2,27 +2,53 @@
   "name": "contact",
   "sample_rate": 32000,
   "seed": 4103,
-  "gain": 0.68,
+  "gain": 0.85,
   "duration_seconds": 0.8,
   "pitch_tracking": true,
-  "oscillators": [
-    {
-      "waveform": "sine",
-      "start_frequency_hz": 440.0,
-      "end_frequency_hz": 440.0,
-      "amplitude": 1.0
-    },
-    {
-      "waveform": "sine",
-      "start_frequency_hz": 1760.0,
-      "end_frequency_hz": 1760.0,
-      "amplitude": 0.35
-    }
-  ],
   "envelope": {
-    "attack_seconds": 0.002,
-    "decay_seconds": 0.075,
+    "attack_seconds": 0.001,
+    "decay_seconds": 0.085,
     "sustain_level": 0.0,
     "release_seconds": 0.04
+  },
+  "oscillator_mode": "ring2",
+  "oscillators": [
+    {
+      "waveform": "fm_crystal",
+      "start_frequency_hz": 440.0,
+      "end_frequency_hz": 440.0,
+      "amplitude": 0.88,
+      "detune_cents": 0.0
+    },
+    {
+      "waveform": "pulse30",
+      "start_frequency_hz": 440.0,
+      "end_frequency_hz": 440.0,
+      "amplitude": 0.8,
+      "detune_cents": 700.0
+    }
+  ],
+  "filter": {
+    "mode": "low_pass",
+    "cutoff_hz": 3200.0,
+    "envelope_amount": 1.3,
+    "resonance": 0.3,
+    "stages": 4,
+    "key_tracking": true,
+    "key_tracking_ratio": 0.6
+  },
+  "aux_envelope": {
+    "envelope": {
+      "attack_seconds": 0.004,
+      "decay_seconds": 0.06,
+      "sustain_level": 0.0,
+      "release_seconds": 0.04
+    },
+    "pitch_depth_cents": 260.0
+  },
+  "waveshaper": {
+    "drive": 1.8,
+    "contour": 0.0,
+    "level": 0.82
   }
 }
