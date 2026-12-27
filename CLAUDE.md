@@ -16,16 +16,15 @@ The game depends on the `insiculous_2d` engine by relative path (`../../insiculo
 
 ## Local players
 
-The `grips.rs` catalog, preview and equipment changes match The Food Pyramid byte for byte. Use
-`scripts/check-tong-jaw-sync.sh` in the working set to compare both the jaw block
-and that file. Tong reads the layered masters, faces across the counter and
-uses the live actor's aim. Keep all variants in the original left master's
-frame order. The old right master reversed the two banks of clips.
-The `TONG_LEFT` and `TONG_RIGHT` specs name the candy and ice references.
-Both grips can face either way. Each seat starts with the required candy
-sheet until its own wardrobe choice resolves.
-`wardrobe.rs` changes the texture without releasing a held patty or rebuilding
-the paddle. `player_labels.rs` marks each moving tong and draws its score portrait.
+`grips.rs` holds the catalog: two grips (candy, ice), each bare or with one of six pieces of gear,
+fourteen sheets with one layout. The `Wardrobe` deals in sheet **paths**, because one sheet is
+20 MB of texture. `GripSheets` holds the candy tong always (he is the required sheet every other
+look falls back on), the two looks being worn, and the one the open menu shows; `dress_tongs`
+loads and unloads by that list each frame. A look the menu asks for loads a frame later, and
+the one before it stands in. One that fails is not tried again. `load_for_roster` offers only the looks whose sidecar matches the
+candy tong's. Changing a look sets the paddle's texture and nothing else, so a held patty and
+the clip carry on. `player_labels.rs` marks each moving tong and draws its score portrait.
+Gear hangs outside the bottom curve or round the arms, never over the eyes, so there are no hats.
 
 The title menu allows changes to both seats. Pause allows outfit changes for
 active local players. Run the engine wardrobe update before handling game
@@ -76,7 +75,7 @@ former `/games/pong/` redirecting there, and its web save keys are `beinsiculous
 the former `beinsiculous.games.pong.*` keys read at boot.
 
 - **Art enters only through the sync.** `assets/sprites/sync.list` pins the `deion_assets` commit
-  and lists the Aseprite masters. `python3 deion_assets/scripts/sync_sprites.py .` copies them
+  and lists the sheets. The tongs and the patties are baked from 3D models (`_3d`, DEION_STYLE.md §9), and the model's script is their master. `python3 deion_assets/scripts/sync_sprites.py .` copies them
   into the game, and `--check` compares the copies with the pinned blobs. Edit the
   art in `deion_assets` and re-sync. The working set's `scripts/check-sprite-sync.sh`
   checks the game's manifest and copies.
@@ -88,34 +87,33 @@ the former `beinsiculous.games.pong.*` keys read at boot.
 
   | subject | cell | collider | anchor |
   |---|---|---|---|
-  | tong (left / right) | 64×96 | the jaw pose the drawn frame is (table below) | centred |
-  | patty | 48×48 | circle r 15.5 | (−0.5, +8.5) — the body sits low, fire above it |
+  | tong (left / right) | 112×112 | the jaw pose the drawn frame is (table below) | centred |
+  | patty (and the bare one) | 48×48 | circle r 15.5 | (−0.5, +8.5) — the body sits low, fire above it |
   | grill | 96×192 | none — the goal sensor scores | centred |
   | pickup (flame / knife) | 32×32 | circle r 12 (the unchanged `POWERUP_SIZE`) | centred; the art's own 1 px is deliberately not applied |
   | court tile / wall rail | 64×64 / 64×16 | none | centred |
 
-  **The jaw's five poses** are measured row by row from the original tong's `_up` cells
-  in the exported sheet, and live in `src/jaw.rs` (the working of them, frame by frame, is `gameplay/jaws.rs`). The measured block there — between its two `shared tong jaw` markers, the stick's dead zone included — is held byte-identical in `games/breakout/src/jaw.rs`, whose paddle is the same tong laid on its side; the working set's `scripts/check-tong-jaw-sync.sh` diffs the two, so a change lands in both or neither. Every open pose
-  is four capsules: two arms from the one hinge — the cell's mirror axis, 33.5 below the centre —
-  to that pose's tips, 27.5 above the centre, and on each tip a pad, 11 px wide from row 26 up to
-  the domed top at row 9 (a vertical capsule of radius 5.5 from 26.5 to 33.5, reaching 39 like the
-  closed tong's own top). The arms are drawn 7 px thick, so `TONG_ARM_RADIUS` is 3.5:
+  **The jaw's five poses** live in `src/jaw.rs` (the working of them, frame by frame, is
+  `gameplay/jaws.rs`), for a tong with his tips up; the body's rotation turns them. Every open pose
+  is four capsules: two arms from the one hinge, 33.5 below the centre, to that pose's tips,
+  27.5 above it, and on each tip a pad, a vertical capsule of radius 5.5 from 26.5 to 33.5. The
+  arms are 7 px thick, so `TONG_ARM_RADIUS` is 3.5:
 
-  | pose | mouth | tips | frames |
-  |---|---|---|---|
-  | `open` | 24 px | ±17.5 | 0, 1, 9 |
-  | `wide` | 18 px | ±14.5 | 2, 8 |
-  | `narrow` | 10 px | ±10.5 | 3, 7, 11, 13 |
-  | `twitch` | 4 px | ±7.5 | 10, 12 |
-  | `closed` | one body | the flat `capsule_y(78, 11)` | 4, 5, 6 |
+  | pose | mouth | tips |
+  |---|---|---|
+  | `open` | 24 px | ±17.5 |
+  | `wide` | 18 px | ±14.5 |
+  | `narrow` | 10 px | ±10.5 |
+  | `twitch` | 4 px | ±7.5 |
+  | `closed` | one body | the flat `capsule_y(78, 11)` |
 
-  A tip's centre is half its mouth plus half a pad (5.5 px) out from the axis, so the mouth is
-  the whole of what closes, and the pad capsules' inner faces *are* the mouth. Every mouth is
-  narrower than the patty, so a grip attaches the patty to the tips without wedging it between the arms. The `_down` collider is the `_up` one mirrored in y, which is how the art draws it
-  too: both tongs are one body, carried both ways up.
+  A tip's centre is half its mouth plus half a pad out from the axis, so the mouth is the whole
+  of what closes. Every mouth is narrower than the patty, so a grip attaches the patty to the tips
+  without wedging it between the arms. A test measures every upright frame of the synced sheet
+  against its pose. Food Pyramid's paddle began as a copy of this geometry and is now its own.
 
   **The collider follows the drawn frame.** `clip_poses` gives a pose per clip frame, and each
-  frame pong reads the tong's `SpriteAnimation.current_clip` (its facing stripped) and its
+  frame pong reads the tong's `SpriteAnimation.current_clip` and its
   **clip-relative** `current_frame` and dresses the collider to match — written only when the
   shape changes, so a rebuild is spent only where the drawn jaw moved. The engine advances
   animations in the frame tail *after* the game's update, so the outline is the frame drawn last
@@ -128,17 +126,29 @@ the former `beinsiculous.games.pong.*` keys read at boot.
 
   | subject | table |
   |---|---|
-  | tong | ten states, the five clips in each facing: `open_up`/`open_down` (Stay) · `closing_*` → `closed_*` · `closed_*` (Stay) · `opening_*` → `open_*` · `scored_on_*` → the jaw it rests at |
-  | patty | `idle` (Stay) · `toasted` (Stay) · the separate goal effect uses `on_fire` |
+  | tong | `open` (Stay) · `closing` → `closed` · `closed` (Stay) · `opening` → `open` · `scored_on` → the jaw he rests at |
+  | patty | `idle` (Stay) · `toasted` (Stay) · `grabbed` → `idle` · `smacked` → `flung` (Stay) · `bumped` (the `smacked` clip) → `idle` · the separate goal effect uses `on_fire` |
   | grill | `idle` (Stay) · `score` → `idle` |
   | pickup | `idle` (Stay); the puff it leaves plays `collect` → despawn |
 
-  `_up` is the left tong's pictured orientation — tips up, hinge down — and `_down` its mirror.
   `TONG_CLOSED` is a state like any other: a shut jaw is something the tong rests at, not a pose
   passed through.
 
+  **He is drawn anew for every direction he aims** (`src/heading.rs`). The sheet holds each clip
+  at 17 headings, tips up (`open_00`) round by the right to tips down (`open_16`), and the left
+  side mirrors the right. The light and the eyes therefore stay upright however he turns.
+  The clip machine knows only the five plain clips: `DrawnTurn` swaps the clips under his
+  `SpriteAnimation` for his heading's, so a turn never restarts one. The **body** still turns to
+  the aim at once, which the grip, the bat and the collider read, and the sprite's own rotation
+  undoes that for the picture. Only the picture swings, a quarter turn in 75 ms. `draw_turns`
+  runs after the physics, and the arena calls the same code from `Cast::follow`.
+
+  **The patty's face follows his motion** (`gameplay/patties.rs`): grabbed, flung, smacked at speed
+  or bumped slowly, read off his velocity and whether he is held. A flame's `toasted` outranks
+  them all. Every patty after the first wears `BARE_PATTY`, the same sheet without his cheese.
+
   **Scramble controls.** See README for both layouts. Each tong moves freely and
-  rotates its body and sprite together. The held aim determines the tip position.
+  rotates its body with the aim. The held aim determines the tip position.
   Open jaws and held patties are sensors. A fresh close can grab or steal, and a
   closed jaw can bat. Hold and Toggle are saved outside editor sessions. Each grill
   pays the tong across the court from it and each point adds an animated burger at the bottom.
@@ -182,7 +192,7 @@ the former `beinsiculous.games.pong.*` keys read at boot.
 `src/arena/` is a mode of its own: `sim.rs` is the whole match with no engine in it (tongs, patties, grills, points, the CPU), `view.rs` the picture, `mod.rs` the room, the input and the cues. It shares the pause gate, the tong and grill art, `drive_tong` and `knock.rs` with the two-player game and nothing else: no physics, power-ups or achievements. `Format` says who plays whom: free-for-all gives every seat the grill facing it, and teams (P1 and P3 against P2 and P4) share the left and right ones. A grill pays its owner whoever puts the patty there, as in the two-player game.
 
 - **Who holds a seat comes from the engine's `PartySeats`**, never from who is pressing something: a guest with still thumbs sends nothing. An empty seat is the CPU's, with the points it has.
-- **The arena wears no outfits.** Its four tongs draw from `Sheets::plain_tongs`, and its pause menu has no Players row: a grip belongs to one of two players, and here color and number tell four apart.
+- **The arena wears no outfits.** Its four tongs are the bare candy and ice looks, and its pause menu has no Players row: a grip belongs to one of two players, and here color and number tell four apart.
 - **Each part of a step finishes for all four seats before the next begins**, and ties are settled by a roll, never by seat number. The test that plays hundreds of computer matches holds every seat and team to a fair share of wins; two past biases came from hashing a counter for dice and from guard spots worked out from the seat number.
 - **Only the host's machine moves the format screen, the lobby and the result screen** (`MenuInput::read_local`). The classic modes and the title hear the first two seats (`CLASSIC_SEATS`).
 
@@ -251,9 +261,9 @@ the beat and the telemetry. The constants are in `src/constants.rs`, the tests i
   regeneration; runtime uses the committed closure. `music-source/README.md` documents
   rebuilding and installation through the engine's save API.
 
-- Build the playable game for `/games/tong/v18/`. The local editor
-  uses `/playground/pong/v11/` for its changed asset set. Studio keeps
-  the published v10 editor and its original assets together until a separate
+- `dev` of the site serves the playable game at `/games/tong/v19/`; the next build is v20. The
+  next editor build uses `/playground/pong/v12/`. Studio keeps
+  the published editor and its original assets together until a separate
   editor rollout. Keep the previous playable version for rollback. The checks in
   `src/web_entry.rs` must agree for every later release.
 

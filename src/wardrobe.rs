@@ -1,5 +1,5 @@
 //! Update the live jaw without rebuilding its clip machine or its collider.
-use crate::{grips, types::*};
+use crate::types::*;
 use engine_core::{players_menu::Entry, prelude::*};
 
 impl PongGame {
@@ -19,10 +19,7 @@ impl PongGame {
             return false;
         };
         let update = players.update(ctx, humans);
-        if update.refresh {
-            let paddles = [self.playfield.left_paddle, self.playfield.right_paddle];
-            grips::fit(ctx.world, players, &mut self.sheets, paddles);
-        }
+        self.dress_tongs(ctx);
         update.consumed
     }
 }

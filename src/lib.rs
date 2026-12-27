@@ -15,6 +15,7 @@ mod controls;
 mod title_screen_tests;
 mod effects;
 mod gameplay;
+mod heading;
 mod jaw;
 mod knock;
 mod menu;
@@ -98,15 +99,12 @@ impl Game for PongGame {
         self.sheets.white = tex.id;
         self.title_art = TitleArt::load(ctx.assets, TITLE_ART);
 
-        // The same sheet serves both seats because it contains both jaw facings.
-        self.sheets.tong_left = load_sheet(ctx.assets, &TONG_LEFT);
-        self.sheets.tong_right = self.sheets.tong_left.clone();
-        // The second sheet is optional on the web, as every outfit is.
-        let second = ctx.assets.load_sprite_sheet(TONG_RIGHT.path).unwrap_or_else(|_| self.sheets.tong_left.clone());
-        self.sheets.plain_tongs = [self.sheets.tong_left.clone(), second];
-        self.wardrobe = Some(grips::load(ctx, &self.sheets.tong_left, "tong"));
+        let candy = load_sheet(ctx.assets, &TONG_LEFT);
+        self.wardrobe = Some(grips::load(ctx, &candy, "tong"));
+        self.sheets.grips = grips::GripSheets::new(candy);
         self.sheets.burger = load_sheet(ctx.assets, &BURGER);
         self.sheets.meatball = load_sheet(ctx.assets, &MEATBALL);
+        self.sheets.bare_patty = load_sheet(ctx.assets, &BARE_PATTY);
         self.sheets.grill_left = load_sheet(ctx.assets, &GRILL_LEFT);
         self.sheets.grill_right = load_sheet(ctx.assets, &GRILL_RIGHT);
         self.sheets.pickup_flame = load_sheet(ctx.assets, &PICKUP_FLAME);
@@ -126,12 +124,11 @@ impl Game for PongGame {
         spawn_wall(ctx.world, "Top Wall", wall_y);
         spawn_wall(ctx.world, "Bottom Wall", -wall_y);
 
+        let candy = self.sheets.grips.sheet(TONG_LEFT.path);
         self.playfield.left_paddle = Some(spawn_paddle(
-            ctx.world, "Left Paddle", -PADDLE_X, &TONG_LEFT, &self.sheets.tong_left,
-            Facing::Up));
+            ctx.world, "Left Paddle", -PADDLE_X, &TONG_LEFT, candy, Vec2::X));
         self.playfield.right_paddle = Some(spawn_paddle(
-            ctx.world, "Right Paddle", PADDLE_X, &TONG_RIGHT, &self.sheets.tong_right,
-            Facing::Down));
+            ctx.world, "Right Paddle", PADDLE_X, &TONG_LEFT, candy, Vec2::NEG_X));
         self.playfield.left_grill = Some(spawn_grill(
             ctx.world, "Left Grill", -GRILL_X, &GRILL_LEFT, &self.sheets.grill_left));
         self.playfield.right_grill = Some(spawn_grill(
@@ -176,6 +173,9 @@ impl Game for PongGame {
 
         // After the menus: loading a save, or resetting from it, can leave aim unbound.
         controls::settle(ctx.players);
+        if !self.pause.is_active() {
+            self.draw_turns(ctx);
+        }
         self.update_entity_visibility(ctx);
         self.draw_ui(ctx);
     }

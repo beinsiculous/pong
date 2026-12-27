@@ -126,7 +126,7 @@ impl PongGame {
     pub(crate) fn draw_ui(&self, ctx: &mut GameContext) {
         if let Some(players) = self.wardrobe.as_ref().filter(|players| players.is_open()) {
             self.player_font
-                .draw(ctx, |ctx| players.draw(ctx, crate::grips::preview));
+                .draw(ctx, |ctx| players.draw(ctx, |ui, preview, path| self.sheets.grips.preview(ui, preview, path)));
         } else {
             self.draw_current_screen(ctx);
         }

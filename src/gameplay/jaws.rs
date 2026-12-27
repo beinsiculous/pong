@@ -14,61 +14,36 @@ impl PongGame {
         };
         for (side, tong) in [(Side::Left, left), (Side::Right, right)] {
             let rest = Jaw::Open;
-            let mut control = *self.tongs.get(side);
-            control.jaw = rest;
-            *self.tongs.get_mut(side) = control;
-            lay_tong_jaw(world, tong, control.facing, rest);
+            self.tongs.get_mut(side).jaw = rest;
+            lay_tong_jaw(world, tong, rest);
         }
     }
 }
 
-/// Work one tong's machine for the frame: the jaw it is now asked for, in the facing
-/// its stick now asks for.
+/// Work one tong's machine for the frame, toward the jaw it is now asked for.
 ///
-/// Both move only from a resting jaw. A `closing`, `opening` or `scored_on` plays out
+/// It moves only from a resting jaw. A `closing`, `opening` or `scored_on` plays out
 /// first, so a press released mid-chomp does not turn it into an `opening` halfway
-/// through, and the face never turns under a clip — a transition restarts the clip it
-/// lands in, and the engine's `transition_to` restarts one entered afresh.
-pub(crate) fn drive_tong(
-    world: &mut World,
-    tong: EntityId,
-    control: &mut TongControl,
-    jaw: Jaw,
-    asked_facing: Option<Facing>,
-) {
-    let Some(state) = world
-        .get::<ClipStateMachine>(tong)
-        .map(|machine| machine.state().to_string())
-    else {
-        return;
-    };
-    let Some((clip, _)) = Facing::split(&state) else { return };
-    let resting = match clip {
-        TONG_OPEN => Jaw::Open,
-        TONG_CLOSED => Jaw::Closed,
+/// through.
+pub(crate) fn drive_tong(world: &mut World, tong: EntityId, control: &mut TongControl, jaw: Jaw) {
+    let Some(machine) = world.get_mut::<ClipStateMachine>(tong) else { return };
+    let clip = match (machine.state(), jaw) {
+        (TONG_OPEN, Jaw::Closed) => Some(TONG_CLOSING),
+        (TONG_CLOSED, Jaw::Open) => Some(TONG_OPENING),
+        (TONG_OPEN | TONG_CLOSED, _) => None,
         // Mid-motion, and not this frame's to interrupt.
         _ => return,
     };
-
-    let facing = asked_facing.unwrap_or(control.facing);
-    let target = match resting {
-        Jaw::Open if jaw == Jaw::Closed => tong_state(TONG_CLOSING, facing),
-        Jaw::Closed if jaw == Jaw::Open => tong_state(TONG_OPENING, facing),
-        // The same jaw, in the facing the stick now asks for.
-        resting => tong_state(resting.clip(), facing),
-    };
-
     control.jaw = jaw;
-    control.facing = facing;
-    if target != state {
-        set_clip_state(world, tong, &target);
+    if let Some(clip) = clip {
+        set_clip_state(world, tong, clip);
     }
 }
 
 /// Dress a tong's collider in the pose of the frame it is drawing.
 ///
 /// The write is skipped when the shape already is the wanted one: a pose a clip holds
-/// over several frames — the whole of `closed`, both frames of `open` — is one
+/// over several frames — the whole of `closed`, the whole of `open` — is one
 /// collider, and a rebuild is spent only where the drawn jaw actually changed.
 pub(crate) fn apply_tong_collider(world: &mut World, tong: EntityId) {
     let Some((clip, frame)) = world.get::<SpriteAnimation>(tong).and_then(|animation| {
@@ -76,9 +51,8 @@ pub(crate) fn apply_tong_collider(world: &mut World, tong: EntityId) {
     }) else {
         return;
     };
-    let Some((clip, facing)) = Facing::split(&clip) else { return };
-    let Some(&pose) = clip_poses(clip).get(frame) else { return };
-    let wanted = tong_pose_collider(pose, facing);
+    let Some(&pose) = clip_poses(&clip).get(frame) else { return };
+    let wanted = tong_pose_collider(pose);
 
     if let Some(collider) = world.get_mut::<Collider>(tong) {
         if collider.shape != wanted {

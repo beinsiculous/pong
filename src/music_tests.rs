@@ -396,7 +396,6 @@ fn a_frame_with_a_paddle_hit_and_a_goal_triggers_the_hit_before_the_goal() {
         crate::spawning::lay_tong_jaw(
             ctx.world,
             tong,
-            crate::types::Facing::Up,
             crate::types::Jaw::Closed,
         );
         crate::menu::choose_toggled_jaws(ctx.settings);
@@ -579,7 +578,6 @@ fn movement_and_contact_and_goal_coexist_in_one_physics_frame() {
         crate::spawning::lay_tong_jaw(
             ctx.world,
             tong,
-            crate::types::Facing::Up,
             crate::types::Jaw::Closed,
         );
         crate::menu::choose_toggled_jaws(ctx.settings);

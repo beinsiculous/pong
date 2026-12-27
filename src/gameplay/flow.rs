@@ -33,7 +33,7 @@ impl PongGame {
     fn serve(&mut self, world: &mut World) {
         self.transient_visuals.retain(|entity| world.validate_entity(entity).is_ok());
         if self.settings.chaos.is_ridiculous() {
-            let extra = self.spawn_ball(world, &self.next_extra_ball_name());
+            let extra = self.spawn_another_ball(world);
             self.balls.extras.push(extra);
             for (ball, height) in self.balls.all().into_iter().zip([-32.0, 32.0]) {
                 self.physics.reset_body(ball, Vec2::new(0.0, height));
@@ -77,7 +77,11 @@ impl PongGame {
         // the last match ended — its boost long stopped — would otherwise stay toasted
         // for good, since only the timer's expiry un-toasts.
         for ball in self.balls.all() {
-            set_clip_state(world, ball, MEATBALL_IDLE);
+            super::settle(world, ball);
+        }
+        // The patty left over from a split may be the bare one, and he is the first again now.
+        if let Some(sprite) = self.balls.primary.and_then(|ball| world.get_mut::<Sprite>(ball)) {
+            sprite.texture_handle = self.sheets.meatball.texture.id;
         }
         self.reset_positions(world);
         self.state = GameState::Serving;
@@ -146,10 +150,10 @@ impl PongGame {
             control.observed = start;
             if let Some(transform) = world.get_mut::<Transform2D>(tong) {
                 transform.position = start;
-                transform.rotation = -std::f32::consts::FRAC_PI_2;
+                transform.rotation = Vec2::Y.angle_to(control.aim);
             }
             self.physics
-                .set_kinematic_target(tong, start, -std::f32::consts::FRAC_PI_2);
+                .set_kinematic_target(tong, start, Vec2::Y.angle_to(control.aim));
         }
         self.lay_tong_jaws(world);
         // Register new bodies before the first kinematic target. Targets are not deferred.

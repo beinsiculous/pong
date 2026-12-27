@@ -1,4 +1,5 @@
 use engine_core::prelude::*;
+use crate::heading::DrawnTurn;
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -12,51 +13,6 @@ impl Side {
             Side::Right => Side::Left,
         }
     }
-}
-
-/// Which way a tong's gripping ends point. `Up` is the left tong's pictured
-/// orientation — tips up, hinge down — and the art is measured from it; `Down` is the
-/// mirror the right tong is drawn in. Each tong carries both, as ten clips.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Facing {
-    Up,
-    Down,
-}
-
-impl Facing {
-    /// The suffix this facing appends to a tong clip's name.
-    pub(crate) fn suffix(self) -> &'static str {
-        match self {
-            Facing::Up => "up",
-            Facing::Down => "down",
-        }
-    }
-
-    /// `point` as this facing draws it. The `_down` jaw is the measured `_up` one
-    /// mirrored in y, which is how the art draws it too — the two tongs are one body.
-    pub(crate) fn oriented(self, point: Vec2) -> Vec2 {
-        match self {
-            Facing::Up => point,
-            Facing::Down => Vec2::new(point.x, -point.y),
-        }
-    }
-
-    /// Split a tong clip (or the machine state named after it) into its base clip and
-    /// its facing, or `None` for a name that carries no facing suffix.
-    pub(crate) fn split(clip: &str) -> Option<(&str, Facing)> {
-        let (base, facing) = clip.rsplit_once('_')?;
-        match facing {
-            "up" => Some((base, Facing::Up)),
-            "down" => Some((base, Facing::Down)),
-            _ => None,
-        }
-    }
-}
-
-/// A tong clip's name for one facing — `open` + `up` is `open_up`. The ten names a
-/// tong's machine states and its sheet's clips share, spelled in one place.
-pub(crate) fn tong_state(clip: &str, facing: Facing) -> String {
-    format!("{clip}_{}", facing.suffix())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,13 +31,12 @@ impl Jaw {
     }
 }
 
-/// One tong's control state: the jaw it is asked for, and the facing its machine is
-/// in. Both are read and written once per frame, by `gameplay::jaws`.
+/// One tong's control state: what his player asks of him, and how far his picture has turned.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct TongControl {
     pub(crate) jaw: Jaw,
-    pub(crate) facing: Facing,
     pub(crate) aim: Vec2,
+    pub(crate) turn: DrawnTurn,
     pub(crate) target: Vec2,
     pub(crate) observed: Vec2,
     pub(crate) held: Option<EntityId>,
@@ -97,11 +52,11 @@ pub(crate) struct TongControl {
 }
 
 impl TongControl {
-    pub(crate) fn new(facing: Facing) -> Self {
+    pub(crate) fn new(aim: Vec2) -> Self {
         Self {
             jaw: Jaw::Open,
-            facing,
-            aim: if facing == Facing::Up { Vec2::X } else { -Vec2::X },
+            aim,
+            turn: DrawnTurn::new(aim),
             target: Vec2::ZERO,
             observed: Vec2::ZERO,
             held: None,
@@ -115,8 +70,7 @@ impl TongControl {
     }
 }
 
-/// Both tongs' controls, spawned facing the way the art draws them: the left tong's
-/// tips up, the right's down.
+/// Both tongs' controls, spawned facing each other across the court.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Tongs {
     pub(crate) left: TongControl,
@@ -142,28 +96,34 @@ impl Tongs {
 impl Default for Tongs {
     fn default() -> Self {
         Self {
-            left: TongControl::new(Facing::Up),
-            right: TongControl::new(Facing::Down),
+            left: TongControl::new(Vec2::X),
+            right: TongControl::new(Vec2::NEG_X),
         }
     }
 }
 
 // --- the clip states --------------------------------------------------------------------
 // One name per subject: the states of each `ClipStateMachine` table, and the clips the
-// tags in the synced masters declare. A renamed tag needs a matching clip name
-// here, or `transition_to` warns and the machine holds its
-// ground. The tong's five clips are also its five states, one per jaw pose pair: the
-// machine names a clip per facing through `tong_state`, and `jaw::clip_poses`
-// turns the frame it is drawing back into the pose the collider wears.
+// synced sheets declare. A renamed clip needs a matching name here, or
+// `transition_to` warns and the machine holds its ground. The tong's five clips
+// are also his five states: `heading` swaps in the frames of the way he is turned
+// under these plain names, and `jaw::clip_poses` turns the frame he is drawing back
+// into the pose the collider wears.
 
 pub(crate) const TONG_OPEN: &str = "open";
 pub(crate) const TONG_CLOSING: &str = "closing";
 pub(crate) const TONG_CLOSED: &str = "closed";
 pub(crate) const TONG_OPENING: &str = "opening";
 pub(crate) const TONG_SCORED_ON: &str = "scored_on";
+pub(crate) const TONG_CLIPS: [&str; 5] = [TONG_OPEN, TONG_CLOSING, TONG_CLOSED, TONG_OPENING, TONG_SCORED_ON];
 pub(crate) const MEATBALL_IDLE: &str = "idle";
 pub(crate) const MEATBALL_TOASTED: &str = "toasted";
 pub(crate) const MEATBALL_ON_FIRE: &str = "on_fire";
+pub(crate) const PATTY_GRABBED: &str = "grabbed";
+pub(crate) const PATTY_FLUNG: &str = "flung";
+pub(crate) const PATTY_SMACKED: &str = "smacked";
+/// The smack of a slow patty: the same clip, and he settles back to idling after it.
+pub(crate) const PATTY_BUMPED: &str = "bumped";
 pub(crate) const GRILL_IDLE: &str = "idle";
 pub(crate) const GRILL_SCORE: &str = "score";
 pub(crate) const PICKUP_IDLE: &str = "idle";
@@ -395,16 +355,15 @@ impl Default for MatchSettings {
 /// `SpriteSheet` per subject — its texture, how it is cut into cells, and its clips.
 ///
 /// Every sheet's path, cell and measured anchor live beside each other in
-/// `constants.rs`'s sheets block. Each master is copied from the art commit
+/// `constants.rs`'s sheets block. Each sheet is copied from the art commit
 /// pinned in `assets/sprites/sync.list`.
 pub(crate) struct Sheets {
     /// White 1x1 texture for the particle bursts.
     pub(crate) white: u32,
-    pub(crate) tong_left: SpriteSheet,
-    pub(crate) tong_right: SpriteSheet,
-    /// The two tongs as drawn, whatever the players wear: the arena's.
-    pub(crate) plain_tongs: [SpriteSheet; 2],
+    pub(crate) grips: crate::grips::GripSheets,
     pub(crate) meatball: SpriteSheet,
+    /// The patty without his cheese: every one after the first.
+    pub(crate) bare_patty: SpriteSheet,
     pub(crate) burger: SpriteSheet,
     pub(crate) grill_left: SpriteSheet,
     pub(crate) grill_right: SpriteSheet,
@@ -418,10 +377,9 @@ impl Default for Sheets {
     fn default() -> Self {
         Self {
             white: 0,
-            tong_left: SpriteSheet::placeholder(),
-            tong_right: SpriteSheet::placeholder(),
-            plain_tongs: std::array::from_fn(|_| SpriteSheet::placeholder()),
+            grips: crate::grips::GripSheets::default(),
             meatball: SpriteSheet::placeholder(),
+            bare_patty: SpriteSheet::placeholder(),
             burger: SpriteSheet::placeholder(),
             grill_left: SpriteSheet::placeholder(),
             grill_right: SpriteSheet::placeholder(),
@@ -460,7 +418,7 @@ pub struct PongGame {
     /// Engine pause menu (Esc/Start toggles during a match), with the Settings menu in it.
     pub(crate) pause: PauseMenu,
     pub(crate) player_font: engine_core::players_menu::names::PlayerFont,
-    pub(crate) wardrobe: Option<engine_core::players_menu::Wardrobe<SpriteSheet>>,
+    pub(crate) wardrobe: Option<engine_core::players_menu::Wardrobe<&'static str>>,
     /// The same Settings menu, opened from the title screen.
     pub(crate) settings_menu: SettingsMenu,
     /// The title screen's art, loaded in `init`; `None` when it did not load, and the

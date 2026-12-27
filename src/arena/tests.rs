@@ -262,7 +262,7 @@ fn a_guests_win_stays_theirs_after_they_leave() {
 fn a_pause_offers_no_outfits_and_everyone_keeps_the_plain_art() {
     let mut harness = in_a_match(&[1]);
     let tongs = harness.game().arena.playing.as_ref().expect("a match is on").cast.tongs;
-    let plain = harness.game().sheets.plain_tongs.each_ref().map(|sheet| sheet.texture.id);
+    let plain = [crate::constants::TONG_LEFT, crate::constants::TONG_RIGHT].map(|spec| spec.path).map(|path| harness.game().sheets.grips.sheet(path).texture.id);
     assert_ne!(plain[0], plain[1]);
     let worn = tongs.map(|tong| harness.world().get::<Sprite>(tong).expect("a tong is drawn").texture_handle);
     assert_eq!(worn, [plain[0], plain[1], plain[0], plain[1]]);

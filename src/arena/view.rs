@@ -6,7 +6,7 @@ use engine_core::prelude::*;
 use super::sim::*;
 use super::{player, seat_color_vec};
 use crate::constants::*;
-use crate::gameplay::drive_tong;
+use crate::gameplay::{act_out, drive_tong, settle, PattyMotion};
 use crate::spawning::{meatball_machine, spawn_effect, spawn_grill, tong_machine};
 use crate::types::*;
 
@@ -43,18 +43,28 @@ impl ArenaCast {
         }
     }
 
-    /// Put every entity where the rules say it is.
-    pub(super) fn follow(&mut self, world: &mut World, rules: &Arena) {
+    /// Put every entity where the rules say it is, `seconds` after the last time. Any look's
+    /// `sheet` serves: they share one layout.
+    pub(super) fn follow(&mut self, world: &mut World, rules: &Arena, sheet: &SpriteSheet, seconds: f32) {
         for (seat, tong) in rules.tongs.iter().enumerate() {
             place(world, self.tongs[seat], tong.position);
-            if let Some(transform) = world.get_mut::<Transform2D>(self.tongs[seat]) {
-                transform.rotation = Vec2::Y.angle_to(tong.aim);
-            }
             let jaw = if tong.is_gripping() { Jaw::Closed } else { Jaw::Open };
-            drive_tong(world, self.tongs[seat], &mut self.controls[seat], jaw, None);
+            drive_tong(world, self.tongs[seat], &mut self.controls[seat], jaw);
+            let turn = &mut self.controls[seat].turn;
+            turn.swing(tong.aim, seconds);
+            turn.draw(world, self.tongs[seat], sheet);
         }
         for (&entity, patty) in self.patties.iter().zip(&rules.patties) {
             place(world, entity, patty.position);
+            let holder = match patty.state {
+                PattyState::Serving { .. } => {
+                    settle(world, entity);
+                    continue;
+                }
+                PattyState::Loose => None,
+                PattyState::Held { seat } => Some(seat),
+            };
+            act_out(world, entity, PattyMotion { holder, velocity: patty.velocity });
         }
     }
 }
@@ -72,14 +82,18 @@ fn centered(center: Vec2, size: Vec2) -> Rect {
 impl PongGame {
     pub(super) fn spawn_arena_cast(&self, world: &mut World, rules: &Arena) -> ArenaCast {
         let tongs = std::array::from_fn(|seat| {
-            let (spec, sheet) = if stands_left(seat) { (&TONG_LEFT, &self.sheets.plain_tongs[0]) } else { (&TONG_RIGHT, &self.sheets.plain_tongs[1]) };
-            let machine = tong_machine(Facing::Up, Jaw::Open);
+            let spec = if stands_left(seat) { &TONG_LEFT } else { &TONG_RIGHT };
+            let sheet = self.sheets.grips.sheet(spec.path);
+            let machine = tong_machine(Jaw::Open);
             spawn_effect(world, &format!("Arena Tong {}", seat + 1), spec, sheet, Vec2::ZERO, machine, None)
         });
         let patties = (0..rules.patties.len())
             .map(|index| {
                 let name = format!("Arena Patty {}", index + 1);
-                spawn_effect(world, &name, &MEATBALL, &self.sheets.meatball, Vec2::ZERO, meatball_machine(), None)
+                let sheet = if index == 0 { &self.sheets.meatball } else { &self.sheets.bare_patty };
+                let patty = spawn_effect(world, &name, &MEATBALL, sheet, Vec2::ZERO, meatball_machine(), None);
+                world.add_component(&patty, PattyMotion::default()).ok();
+                patty
             })
             .collect();
         let grills = std::array::from_fn(|side| {
@@ -100,8 +114,8 @@ impl PongGame {
             let size = Vec2::new(2.0 * (ARENA_HALF + RAIL_DEPTH), RAIL_DEPTH);
             self.spawn_edging(world, &format!("Arena Rail {}", side + 1), OUTWARD[side] * (ARENA_HALF + RAIL_DEPTH / 2.0), size, turn)
         });
-        let mut cast = ArenaCast { tongs, controls: [TongControl::new(Facing::Up); SEAT_COUNT], patties, grills, rails };
-        cast.follow(world, rules);
+        let mut cast = ArenaCast { tongs, controls: rules.tongs.each_ref().map(|tong| TongControl::new(tong.aim)), patties, grills, rails };
+        cast.follow(world, rules, self.sheets.grips.sheet(TONG_LEFT.path), 0.0);
         cast
     }
 

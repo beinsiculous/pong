@@ -241,6 +241,11 @@ impl PongGame {
             goal_fire_machine(),
             Some(GOAL_FIRE_LIFETIME),
         );
+        // The patty that landed is the one that burns.
+        let look = ctx.world.get::<Sprite>(ball).map(|sprite| sprite.texture_handle);
+        if let (Some(look), Some(sprite)) = (look, ctx.world.get_mut::<Sprite>(fire)) {
+            sprite.texture_handle = look;
+        }
         self.transient_visuals.push(fire);
 
         self.react_to_goal_against(ctx.world, conceded);
@@ -259,8 +264,7 @@ impl PongGame {
             set_clip_state(world, grill, GRILL_SCORE);
         }
         if let Some(tong) = self.playfield.paddle(conceded) {
-            let facing = self.tongs.get(conceded).facing;
-            set_clip_state(world, tong, &tong_state(TONG_SCORED_ON, facing));
+            set_clip_state(world, tong, TONG_SCORED_ON);
         }
     }
 

@@ -1,20 +1,20 @@
 //! Exercise the live jaw, including the grip ownership the pause menu must not steal.
 use super::*;
 use crate::gameplay::entity_position;
-use crate::types::{tong_state, Facing, TONG_CLOSING};
+use crate::types::TONG_CLOSING;
 use InputEvent::*;
 use KeyCode::*;
 
 type Match = GameHarness<PongGame>;
 
+const ICE_MUSTARD: &str = "sprites/ai_tong_ice_mustard_3d.png";
+
 fn paddle(run: &Match, side: Side) -> EntityId {
     run.game().playfield.paddle(side).unwrap()
 }
-fn grip(run: &Match, side: Side) -> u32 {
-    run.world()
-        .get::<Sprite>(paddle(run, side))
-        .unwrap()
-        .texture_handle
+fn grip(run: &Match, side: Side) -> &str {
+    let texture = run.world().get::<Sprite>(paddle(run, side)).unwrap().texture_handle;
+    run.game().sheets.grips.path_of(texture)
 }
 
 fn change_bow(run: &mut Match, side: Side, direction: KeyCode, save: bool) {
@@ -44,7 +44,7 @@ fn change_bow(run: &mut Match, side: Side, direction: KeyCode, save: bool) {
 
 #[test]
 fn both_players_can_change_bow_mid_grab_keep_the_same_aim_and_score() {
-    for (side, other, approach, grasp, aim, home, facing) in [
+    for (side, other, approach, grasp, aim, home) in [
         (
             Side::Left,
             Side::Right,
@@ -52,7 +52,6 @@ fn both_players_can_change_bow_mid_grab_keep_the_same_aim_and_score() {
             Space,
             ArrowLeft,
             KeyA,
-            Facing::Up,
         ),
         (
             Side::Right,
@@ -61,7 +60,6 @@ fn both_players_can_change_bow_mid_grab_keep_the_same_aim_and_score() {
             Enter,
             KeyH,
             KeyL,
-            Facing::Down,
         ),
     ] {
         let mut run = in_a_match();
@@ -87,7 +85,6 @@ fn both_players_can_change_bow_mid_grab_keep_the_same_aim_and_score() {
                     control.protection,
                     control.jaw,
                     control.closed,
-                    control.facing,
                 ),
                 pose.current_clip.clone(),
                 pose.current_frame,
@@ -98,15 +95,15 @@ fn both_players_can_change_bow_mid_grab_keep_the_same_aim_and_score() {
                 entity_position(run.world(), patty),
                 run.game().physics.get_body_velocity(patty),
                 (run.game().score.left, run.game().score.right),
-                grip(run, other),
+                grip(run, other).to_string(),
             )
         };
         let before = state(&run);
-        assert_eq!(before.1, Some(tong_state(TONG_CLOSING, facing)));
-        let bare = grip(&run, side);
+        assert_eq!(before.1, Some(TONG_CLOSING.to_string()));
+        let bare = grip(&run, side).to_string();
         change_bow(&mut run, side, ArrowRight, true);
         assert_eq!(state(&run), before);
-        let tied = grip(&run, side);
+        let tied = grip(&run, side).to_string();
         assert_ne!(tied, bare);
         run.tap(Escape);
         run.step(FRAME, &[KeyPressed(aim), KeyPressed(home)]);
@@ -150,17 +147,12 @@ fn a_right_grip_prepared_at_title_is_reserved_for_local_two_player_matches() {
     run.game_mut().settings.mode = GameMode::SinglePlayer;
     run.context(|game, ctx| game.start_match(ctx));
     run.step(FRAME, &[]);
-    let bare = grip(&run, Side::Left);
+    let bare = grip(&run, Side::Left).to_string();
     assert_eq!(grip(&run, Side::Right), bare);
     start_two_player_match(&mut run);
-    let ice = grip(&run, Side::Right);
+    let ice = grip(&run, Side::Right).to_string();
     assert_ne!(ice, bare);
-    run.context(|_, ctx| {
-        assert_eq!(
-            ctx.assets.texture_path(ice),
-            Some(crate::constants::ICE_MUSTARD)
-        )
-    });
+    assert_eq!(ice, ICE_MUSTARD);
     run.tap(Escape);
     run.tap(ArrowDown);
     run.tap(Enter);
@@ -248,7 +240,8 @@ fn the_boost_and_chaos_banner_follow_the_score_into_the_scene_panel() {
 
 #[test]
 fn the_first_match_uses_distinct_guest_grips_or_their_saved_bows() {
-    use crate::constants::{CANDY_BERRY, ICE_MUSTARD, TONG_LEFT, TONG_RIGHT};
+    use crate::constants::{TONG_LEFT, TONG_RIGHT};
+    const CANDY_BERRY: &str = "sprites/ai_tong_candy_berry_3d.png";
     use engine_core::players::{Outfit, Roster, Seat};
     for saved in [false, true] {
         let mut run = booted(config());
@@ -265,11 +258,8 @@ fn the_first_match_uses_distinct_guest_grips_or_their_saved_bows() {
             draft.select(Seat::Two, Some(rue)).unwrap();
             roster.apply(&draft).unwrap();
             run.context(|game, ctx| {
-                game.wardrobe = Some(crate::grips::load_for_roster(
-                    ctx,
-                    &game.sheets.tong_left,
-                    roster,
-                ));
+                let candy = game.sheets.grips.sheet(TONG_LEFT.path);
+                game.wardrobe = Some(crate::grips::load_for_roster(ctx, candy, roster));
             });
             [ICE_MUSTARD, CANDY_BERRY]
         } else {
@@ -278,12 +268,6 @@ fn the_first_match_uses_distinct_guest_grips_or_their_saved_bows() {
         for key in [ArrowDown, Enter, Enter] {
             run.tap(key);
         }
-        let textures = [grip(&run, Side::Left), grip(&run, Side::Right)];
-        run.context(|_, ctx| {
-            assert_eq!(
-                textures.map(|handle| ctx.assets.texture_path(handle)),
-                expected.map(Some)
-            );
-        });
+        assert_eq!([grip(&run, Side::Left), grip(&run, Side::Right)], expected);
     }
 }

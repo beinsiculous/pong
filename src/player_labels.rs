@@ -1,6 +1,7 @@
 //! Keep the grip, player number and saved name legible on a shared counter.
-use crate::constants::{BALL_RADIUS, GRIP_REACH, WIN_W};
+use crate::constants::{BALL_RADIUS, GRIP_REACH, TONG_CELL, WIN_W};
 use crate::gameplay::entity_position;
+use crate::heading::Heading;
 use crate::types::*;
 use engine_core::{players_menu::markers, prelude::*};
 
@@ -83,9 +84,9 @@ impl PongGame {
             let shift = if index == 0 { -half_score - width } else { half_score };
             let badge = Rect::new(view.center().x + shift, view.y + 4., width, 30.);
             ctx.ui.rect_rounded(badge, panel, 8.);
-            let sheet = players.equipped(index);
-            let face = if index == 0 { Facing::Up } else { Facing::Down };
-            let clip = tong_state(TONG_OPEN, face);
+            let sheet = self.sheets.grips.sheet(players.equipped(index));
+            // Lying down with his tips toward the court.
+            let clip = Heading::nearest(std::f32::consts::FRAC_PI_2).clip_name(TONG_OPEN);
             let frame = sheet
                 .clips
                 .iter()
@@ -96,23 +97,21 @@ impl PongGame {
             let portrait = if index == 0 {
                 badge.x + 3.
             } else {
-                badge.right() - 45.
+                badge.right() - 51.
             };
-            ctx.ui.image_region_rotated(
-                Rect::new(portrait, badge.y + 1., 42., 28.),
-                sheet.texture.id,
-                Color::WHITE,
-                sheet.grid.uv_rect(frame),
-                ImageRotation::Right,
-            );
+            let [left, top, width, height] = sheet.grid.uv_rect(frame);
+            // From the gear on his tail to his tips he fills 96 by 56 of the cell, drawn here at half.
+            let (width, top, height) = (width * 96. / TONG_CELL.x, top + height * 0.25, height * 0.5);
+            let region = if index == 0 { [left, top, width, height] } else { [left + width, top, -width, height] };
+            ctx.ui.image_region(Rect::new(portrait, badge.y + 1., 48., 28.), sheet.texture.id, Color::WHITE, region);
             let room = Rect::new(
                 if index == 0 {
-                    badge.x + 48.
+                    badge.x + 54.
                 } else {
                     badge.x + 5.
                 },
                 badge.y,
-                badge.width - 53.,
+                badge.width - 59.,
                 badge.height,
             );
             engine_core::players_menu::names::draw_name(

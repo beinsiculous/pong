@@ -52,6 +52,10 @@ impl Default for ArenaMode {
 }
 
 impl ArenaMode {
+    pub(crate) fn is_playing(&self) -> bool {
+        self.playing.is_some()
+    }
+
     /// Drop the match after the editor's Stop, and let the local partner go. The restore has
     /// already taken the match's entities, so there is nothing to despawn.
     pub(crate) fn forget_match(&mut self) {
@@ -103,6 +107,7 @@ impl PongGame {
         self.leave_arena_match(ctx.world);
         let rules = Arena::new(self.settings.chaos, self.settings.format, self.arena.match_number);
         self.arena.match_number = self.arena.match_number.wrapping_add(1);
+        self.sheets.grips.load(ctx.assets, crate::constants::TONG_RIGHT.path);
         let cast = self.spawn_arena_cast(ctx.world, &rules);
         self.arena.playing = Some(ArenaMatch { rules, cast, seconds_since_result: 0.0, cpu_won: false });
         self.state = GameState::Arena;
@@ -151,7 +156,8 @@ impl PongGame {
                 .then(|| read_seat(seats, player(seat), playing.rules.tongs[seat].is_gripping(), toggles, ctx))
         });
         let events = playing.rules.step(ctx.delta_time, &inputs);
-        playing.cast.follow(ctx.world, &playing.rules);
+        let sheet = self.sheets.grips.sheet(crate::constants::TONG_LEFT.path);
+        playing.cast.follow(ctx.world, &playing.rules, sheet, ctx.delta_time);
         for event in events {
             self.show_arena_event(ctx, event);
         }

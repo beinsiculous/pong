@@ -67,8 +67,7 @@ impl PongGame {
             .find(|tong| tong.held == Some(source_ball))
             .map(|tong| tong.aim.perp() * (BALL_SIZE + 2.0))
             .unwrap_or_default();
-        let name = self.next_extra_ball_name();
-        let entity = self.spawn_ball(ctx.world, &name);
+        let entity = self.spawn_another_ball(ctx.world);
         if let Some(transform) = ctx.world.get_mut::<Transform2D>(entity) {
             transform.position = pos + split;
         }
