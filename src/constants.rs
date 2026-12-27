@@ -147,6 +147,8 @@ pub(crate) const GRILL_X: f32 = COURT_HALF_W - GRILL_CELL.x / 2.0;
 pub(crate) const COURT_TILE_DEPTH: f32 = -2.0;
 pub(crate) const WALL_DEPTH: f32 = -1.0;
 pub(crate) const GRILL_DEPTH: f32 = -0.5;
+/// Over the patty he grips, whichever tong he is and whatever he wears.
+pub(crate) const TONG_DEPTH: f32 = 0.5;
 
 /// The court floor's tile, which also sets how many cells cover the window — the
 /// counts are `ceil(WIN / COURT_TILE_PX)` each way, computed where the map is built.

@@ -189,6 +189,7 @@ impl PongGame {
             control.turn.swing(control.aim, ctx.delta_time);
             control.turn.draw(ctx.world, tong, self.sheets.grips.sheet(TONG_LEFT.path));
         }
+        self.lay_gear(ctx.world);
     }
 }
 

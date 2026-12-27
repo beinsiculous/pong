@@ -418,7 +418,7 @@ pub struct PongGame {
     /// Engine pause menu (Esc/Start toggles during a match), with the Settings menu in it.
     pub(crate) pause: PauseMenu,
     pub(crate) player_font: engine_core::players_menu::names::PlayerFont,
-    pub(crate) wardrobe: Option<engine_core::players_menu::Wardrobe<&'static str>>,
+    pub(crate) wardrobe: Option<engine_core::players_menu::Wardrobe<crate::grips::Look>>,
     /// The same Settings menu, opened from the title screen.
     pub(crate) settings_menu: SettingsMenu,
     /// The title screen's art, loaded in `init`; `None` when it did not load, and the

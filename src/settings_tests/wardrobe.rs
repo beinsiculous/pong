@@ -7,14 +7,19 @@ use KeyCode::*;
 
 type Match = GameHarness<PongGame>;
 
-const ICE_MUSTARD: &str = "sprites/ai_tong_ice_mustard_3d.png";
+const ICE_MUSTARD: &str = "sprites/ai_tong_ice_3d.png in sprites/ai_tong_mustard_3d.png";
 
 fn paddle(run: &Match, side: Side) -> EntityId {
     run.game().playfield.paddle(side).unwrap()
 }
-fn grip(run: &Match, side: Side) -> &str {
-    let texture = run.world().get::<Sprite>(paddle(run, side)).unwrap().texture_handle;
-    run.game().sheets.grips.path_of(texture)
+/// The sheet on a tong, and the one laid over him if he wears anything.
+fn grip(run: &Match, side: Side) -> String {
+    let (tong, grips) = (paddle(run, side), &run.game().sheets.grips);
+    let bare = grips.path_of(run.world().get::<Sprite>(tong).unwrap().texture_handle);
+    match run.world().get::<WornSprite>(tong) {
+        Some(worn) => format!("{bare} in {}", grips.path_of(worn.texture_handle)),
+        None => bare.to_string(),
+    }
 }
 
 fn change_bow(run: &mut Match, side: Side, direction: KeyCode, save: bool) {
@@ -95,15 +100,15 @@ fn both_players_can_change_bow_mid_grab_keep_the_same_aim_and_score() {
                 entity_position(run.world(), patty),
                 run.game().physics.get_body_velocity(patty),
                 (run.game().score.left, run.game().score.right),
-                grip(run, other).to_string(),
+                grip(run, other),
             )
         };
         let before = state(&run);
         assert_eq!(before.1, Some(TONG_CLOSING.to_string()));
-        let bare = grip(&run, side).to_string();
+        let bare = grip(&run, side);
         change_bow(&mut run, side, ArrowRight, true);
         assert_eq!(state(&run), before);
-        let tied = grip(&run, side).to_string();
+        let tied = grip(&run, side);
         assert_ne!(tied, bare);
         run.tap(Escape);
         run.step(FRAME, &[KeyPressed(aim), KeyPressed(home)]);
@@ -147,10 +152,10 @@ fn a_right_grip_prepared_at_title_is_reserved_for_local_two_player_matches() {
     run.game_mut().settings.mode = GameMode::SinglePlayer;
     run.context(|game, ctx| game.start_match(ctx));
     run.step(FRAME, &[]);
-    let bare = grip(&run, Side::Left).to_string();
+    let bare = grip(&run, Side::Left);
     assert_eq!(grip(&run, Side::Right), bare);
     start_two_player_match(&mut run);
-    let ice = grip(&run, Side::Right).to_string();
+    let ice = grip(&run, Side::Right);
     assert_ne!(ice, bare);
     assert_eq!(ice, ICE_MUSTARD);
     run.tap(Escape);
@@ -241,7 +246,7 @@ fn the_boost_and_chaos_banner_follow_the_score_into_the_scene_panel() {
 #[test]
 fn the_first_match_uses_distinct_guest_grips_or_their_saved_bows() {
     use crate::constants::{TONG_LEFT, TONG_RIGHT};
-    const CANDY_BERRY: &str = "sprites/ai_tong_candy_berry_3d.png";
+    const CANDY_BERRY: &str = "sprites/ai_tong_candy_3d.png in sprites/ai_tong_berry_3d.png";
     use engine_core::players::{Outfit, Roster, Seat};
     for saved in [false, true] {
         let mut run = booted(config());

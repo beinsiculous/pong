@@ -16,14 +16,21 @@ The game depends on the `insiculous_2d` engine by relative path (`../../insiculo
 
 ## Local players
 
-`grips.rs` holds the catalog: two grips (candy, ice), each bare or with one of six pieces of gear,
-fourteen sheets with one layout. The `Wardrobe` deals in sheet **paths**, because one sheet is
-20 MB of texture. `GripSheets` holds the candy tong always (he is the required sheet every other
-look falls back on), the two looks being worn, and the one the open menu shows; `dress_tongs`
-loads and unloads by that list each frame. A look the menu asks for loads a frame later, and
-the one before it stands in. One that fails is not tried again. `load_for_roster` offers only the looks whose sidecar matches the
-candy tong's. Changing a look sets the paddle's texture and nothing else, so a held patty and
-the clip carry on. `player_labels.rs` marks each moving tong and draws its score portrait.
+`grips.rs` holds the catalog: two grips (candy, ice), each bare or with one of six pieces of gear.
+**Gear is laid over him from its own sheet**, the engine's `WornSprite`, so there are two sheets of
+tongs and eight small ones of gear: the bows, the key and the bell fit either tong, and the bandana and
+sweatbands come in both colors. A tong's sheet is 20 MB of texture and a gear sheet 2 to 4. The
+`Wardrobe` deals in `Look`s, a tong's path and his `Gear`. `GripSheets` holds the candy tong always (he
+is the required sheet every other falls back on) and the sheets of the two looks being worn and the one
+the open menu shows; `dress_tongs` loads and unloads by that list each frame. A look the menu asks for
+loads a frame later, and the one before it stands in. A sheet that fails is not tried again.
+`load_for_roster` offers only the looks whose sheets hold the candy tong's frames. Changing a look sets
+the paddle's texture and his `WornSprite` and nothing else, so a held patty and the clip carry on.
+Every tong is drawn at `TONG_DEPTH`, over the patty he grips.
+`lay_gear` places the gear for the heading he is drawn at, and so runs when he is dressed and after
+every turn. The gear's cell size and its distance from his middle are the bake's: `Gear` here and
+`sculpt_tong.py` in deion_assets state both, and a test finds gear that has come away from him.
+`player_labels.rs` marks each moving tong and draws its score portrait.
 Gear hangs outside the bottom curve or round the arms, never over the eyes, so there are no hats.
 
 The title menu allows changes to both seats. Pause allows outfit changes for

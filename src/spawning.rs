@@ -136,7 +136,7 @@ pub(crate) fn spawn_paddle(
     let tong = world.spawn()
         .with(Name::new(name))
         .with(Transform2D::from_parts(Vec2::new(x, 0.0), 0.0, spec.scale()))
-        .with(sprite)
+        .with(sprite.with_depth(TONG_DEPTH))
         .with(animation)
         .with(tong_machine(Jaw::Open))
         .with(RigidBody::new_kinematic())

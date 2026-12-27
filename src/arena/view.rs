@@ -85,7 +85,11 @@ impl PongGame {
             let spec = if stands_left(seat) { &TONG_LEFT } else { &TONG_RIGHT };
             let sheet = self.sheets.grips.sheet(spec.path);
             let machine = tong_machine(Jaw::Open);
-            spawn_effect(world, &format!("Arena Tong {}", seat + 1), spec, sheet, Vec2::ZERO, machine, None)
+            let tong = spawn_effect(world, &format!("Arena Tong {}", seat + 1), spec, sheet, Vec2::ZERO, machine, None);
+            if let Some(sprite) = world.get_mut::<Sprite>(tong) {
+                sprite.depth = TONG_DEPTH;
+            }
+            tong
         });
         let patties = (0..rules.patties.len())
             .map(|index| {
