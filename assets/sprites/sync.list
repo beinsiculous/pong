@@ -10,7 +10,7 @@
 # check_no_ai_assets.sh gate must still find them until Jesse's cleanup pass
 # turns them into hand-cleaned masters in deion_assets/sidescroller/.
 #
-# deion_assets eb12f0a594b3bdf33c054d40df5402e05336188a
+# deion_assets 4c43d1fd2b2d4648a401a4cff19bdfe93c6fcf24
 ai/sidescroller/tong_candy_3d/ai_tong_candy_3d.png
 ai/sidescroller/tong_candy_mustard_3d/ai_tong_candy_mustard_3d.png
 ai/sidescroller/tong_candy_berry_3d/ai_tong_candy_berry_3d.png
