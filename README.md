@@ -1,7 +1,8 @@
 # Tong
 
-Race across the countertop for the patty. Carry it or shoot it onto **your own grill**.
-The left grill scores for player one and the right grill scores for player two or the CPU.
+Race across the countertop for the patty. Carry it or shoot it onto **your rival's grill**.
+The right grill scores for player one and the left grill scores for player two or the CPU,
+whoever puts the patty there.
 Every point adds a dancing burger to your side. Reach seven with a lead to win.
 
 ## Running
@@ -56,6 +57,23 @@ Movement, aim and jaws can all be rebound under **Settings → Controls**.
 Move to start. Your tong remembers its last aim. Close with the tips near a patty to
 grab it or steal it after a brief grace period. Carrying slows you down. Open tongs
 pass through a patty. Close early and swing to bat a loose patty.
+
+Run into a tong that carries the patty and you knock it loose. Both tongs bounce apart, and
+the patty flies off like a Pong ball, back up the court and off the rails, until somebody
+grabs it or it lands on a grill.
+
+## The 4-Player Arena
+
+Four tongs on a square court, each free to go anywhere. The CPU plays every empty seat.
+Pick a format, then a chaos mode:
+
+| Format | Grills |
+|---|---|
+| Free-for-All | Each player has a grill across the court, marked with their color and number |
+| 2v2 Teams | P1 and P3 share the right grill, P2 and P4 the left one |
+
+Grabbing, throwing, stealing and knocking the patty loose work as they do for two players.
+Partners never knock or steal from each other. First to seven points wins.
 
 In **Settings**, choose **Hold** to grip while the button is down and throw on release,
 or **Toggle** to grab and throw with separate presses. The choice applies to both humans.

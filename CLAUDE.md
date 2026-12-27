@@ -141,11 +141,18 @@ the former `beinsiculous.games.pong.*` keys read at boot.
   rotates its body and sprite together. The held aim determines the tip position.
   Open jaws and held patties are sensors. A fresh close can grab or steal, and a
   closed jaw can bat. Hold and Toggle are saved outside editor sessions. Each grill
-  awards its own side and each point adds an animated burger at the bottom.
+  pays the tong across the court from it and each point adds an animated burger at the bottom.
 
 - **1× and pixel-snapped** (`GameConfig::with_pixel_snap(true)`, D1): one art pixel per window
   pixel at `RENDER_UNIT = 80`, nearest filtering, no faked scale. Every art sprite is drawn white
   with emissive 0 — only the particle bursts keep a paddle-side colour.
+- **Collisions** (`src/knock.rs`, shared with the arena, no engine in it). Two tongs that touch
+  while one carries jolt open, slide apart for `KNOCK_STUN_SECONDS` and send the patty back up
+  the court at Pong speed. The slide matters: tongs left overlapping gripped and knocked the
+  same patty without end. A fresh grip is safe for `STEAL_GRACE`. The computer knocks patties
+  loose and never steals, because its timing is perfect. It also hesitates for
+  `Difficulty::reaction_seconds` after a serve or a throw (or it
+  would catch its own), and stands still that long to aim before a throw.
 - **Playfield.** Tongs start at ±200 facing midfield. Grill sensors are 48×112
   at ±336. Misses rebound and invalid positions reset without points.
 - **Open-hood grills:** the overhead charcoal carts have an outward-opening hood,
@@ -172,12 +179,12 @@ the former `beinsiculous.games.pong.*` keys read at boot.
 
 ## The 4-Player Arena
 
-`src/arena/` is a mode of its own: `sim.rs` is the whole match with no engine in it (bats, patties, lives, the CPU), `view.rs` the picture, `mod.rs` the room, the input and the cues. It shares the pause gate, the tong art and `drive_tong` with the two-player game and nothing else: no physics, power-ups, achievements or scores. A patty past your tong costs a life, which is the opposite of the two-player rule.
+`src/arena/` is a mode of its own: `sim.rs` is the whole match with no engine in it (tongs, patties, grills, points, the CPU), `view.rs` the picture, `mod.rs` the room, the input and the cues. It shares the pause gate, the tong and grill art, `drive_tong` and `knock.rs` with the two-player game and nothing else: no physics, power-ups or achievements. `Format` says who plays whom: free-for-all gives every seat the grill facing it, and teams (P1 and P3 against P2 and P4) share the left and right ones. A grill pays its owner whoever puts the patty there, as in the two-player game.
 
-- **Who holds a seat comes from the engine's `PartySeats`**, never from who is pressing something: a guest with still thumbs sends nothing. An empty seat is the CPU's, with the lives it has left.
+- **Who holds a seat comes from the engine's `PartySeats`**, never from who is pressing something: a guest with still thumbs sends nothing. An empty seat is the CPU's, with the points it has.
 - **The arena wears no outfits.** Its four tongs draw from `Sheets::plain_tongs`, and its pause menu has no Players row: a grip belongs to one of two players, and here color and number tell four apart.
-- **The rules settle every seat of a frame before judging anyone**, so two tongs out at once share the result. Keep it that way: no loop may end the match partway through the seats.
-- **Only the host's machine moves the lobby and the result screen** (`MenuInput::read_local`). The classic modes and the title hear the first two seats (`CLASSIC_SEATS`).
+- **Each part of a step finishes for all four seats before the next begins**, and ties are settled by a roll, never by seat number. The test that plays hundreds of computer matches holds every seat and team to a fair share of wins; two past biases came from hashing a counter for dice and from guard spots worked out from the seat number.
+- **Only the host's machine moves the format screen, the lobby and the result screen** (`MenuInput::read_local`). The classic modes and the title hear the first two seats (`CLASSIC_SEATS`).
 
 ## Music (Countertop Circuit, 2026-11)
 
@@ -244,7 +251,7 @@ the beat and the telemetry. The constants are in `src/constants.rs`, the tests i
   regeneration; runtime uses the committed closure. `music-source/README.md` documents
   rebuilding and installation through the engine's save API.
 
-- Build the playable game for `/games/tong/v16/`. The local editor
+- Build the playable game for `/games/tong/v18/`. The local editor
   uses `/playground/pong/v11/` for its changed asset set. Studio keeps
   the published v10 editor and its original assets together until a separate
   editor rollout. Keep the previous playable version for rollback. The checks in

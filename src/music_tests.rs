@@ -529,6 +529,7 @@ fn both_humans_and_cpu_use_the_moving_tongs_source() {
     let mut cpu = in_a_match(&repository_assets());
     cpu.context(|game, ctx| {
         game.state = GameState::Playing;
+        game.tongs.right.hesitation = 0.0;
         let ball = game.balls.primary.unwrap();
         game.physics.reset_body(ball, Vec2::new(0.0, 150.0));
         ctx.world.get_mut::<Transform2D>(ball).unwrap().position.y = 150.0;

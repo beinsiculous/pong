@@ -8,7 +8,7 @@
 
 use engine_core::prelude::*;
 use crate::achievements::DISPLAY_SECTIONS;
-use crate::menu::{achievements_panel, chaos_panel, difficulty_panel, TitleItem, TITLE_ITEMS};
+use crate::menu::{achievements_panel, chaos_panel, difficulty_panel, format_panel, TitleItem, TITLE_ITEMS};
 use crate::types::*;
 
 /// Pixel height of the full achievements list (headers + rows + gaps).
@@ -155,6 +155,7 @@ impl PongGame {
         match &self.state {
             GameState::TitleScreen { selection } => self.draw_title(ctx, *selection),
             GameState::DifficultySelect { selection } => self.draw_difficulty(ctx, *selection),
+            GameState::FormatSelect { selection } => self.draw_format(ctx, *selection),
             GameState::ChaosSelect { selection } => self.draw_chaos(ctx, *selection),
             GameState::Achievements => self.draw_achievements(ctx),
             GameState::Arena => self.draw_arena(ctx),
@@ -295,6 +296,19 @@ impl PongGame {
             y = panel.item(ctx.ui, y, &label, i as u8 == selection, &style);
         }
         let hint = ctx.strings.tr(ctx.touch.wording("diff.hint", "touch.menu_back")).to_string();
+        panel.hint(ctx.ui, &hint, &style);
+    }
+
+    fn draw_format(&self, ctx: &mut GameContext, selection: u8) {
+        let style = self.menu_style();
+        let title = ctx.strings.tr("arena.format").to_string();
+        let panel = format_panel(&title, ctx.window_size, ctx.touch.menu_scale());
+        let mut y = panel.begin(ctx.ui, &style);
+        for (index, key) in ["arena.free", "arena.teams"].into_iter().enumerate() {
+            let label = ctx.strings.tr(key).to_string();
+            y = panel.item(ctx.ui, y, &label, index as u8 == selection, &style);
+        }
+        let hint = ctx.strings.tr(["arena.free.desc", "arena.teams.desc"][selection as usize]).to_string();
         panel.hint(ctx.ui, &hint, &style);
     }
 

@@ -125,6 +125,7 @@ impl PongGame {
     pub(crate) fn reset_positions(&mut self, world: &mut World) {
         self.music.reset_movement();
         self.tongs = Tongs::default();
+        self.tongs.right.hesitation = self.settings.difficulty.reaction_seconds();
         if let Some(ball) = self.balls.primary {
             self.physics.reset_body(ball, Vec2::ZERO);
             if let Some(transform) = world.get_mut::<Transform2D>(ball) {
@@ -164,6 +165,7 @@ impl PongGame {
             self.state,
             GameState::TitleScreen { .. }
                 | GameState::DifficultySelect { .. }
+                | GameState::FormatSelect { .. }
                 | GameState::ChaosSelect { .. }
                 | GameState::Achievements
         );

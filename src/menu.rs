@@ -2,6 +2,7 @@
 //! game, theming) lives in `gameplay::flow`.
 
 use engine_core::prelude::*;
+use crate::arena::Format;
 use crate::types::*;
 
 /// The title menu's rows, in order. Both halves of the menu derive from
@@ -56,6 +57,9 @@ pub(crate) fn achievements_panel(title: &str, window_size: Vec2) -> MenuPanel {
 }
 pub(crate) fn difficulty_panel(title: &str, window_size: Vec2, menu_scale: f32) -> MenuPanel {
     MenuPanel::new(title, window_size / 2.0, 360.0, 3).scaled(menu_scale)
+}
+pub(crate) fn format_panel(title: &str, window_size: Vec2, menu_scale: f32) -> MenuPanel {
+    MenuPanel::new(title, window_size / 2.0, 440.0, Format::ALL.len()).scaled(menu_scale)
 }
 pub(crate) fn chaos_panel(title: &str, window_size: Vec2, menu_scale: f32) -> MenuPanel {
     MenuPanel::new(title, window_size / 2.0, 400.0, 4).scaled(menu_scale)
@@ -141,7 +145,7 @@ impl PongGame {
                 }
                 TitleItem::Arena => {
                     self.settings.mode = GameMode::Arena;
-                    self.state = GameState::ChaosSelect { selection: 0 };
+                    self.open_format_select();
                 }
                 TitleItem::Achievements => {
                     self.achievements_scroll = 0.0;
@@ -216,6 +220,31 @@ impl PongGame {
         }
     }
 
+    /// Ask for the arena's format, on the row of the last one chosen.
+    fn open_format_select(&mut self) {
+        let row = Format::ALL.iter().position(|&format| format == self.settings.format).unwrap_or(0);
+        self.state = GameState::FormatSelect { selection: row as u8 };
+    }
+
+    /// Everyone for themselves, or two against two. The host's to choose, like the lobby after it.
+    pub(crate) fn update_format_input(&mut self, ctx: &mut GameContext, selection: u8) {
+        let input = MenuInput::read_local(ctx.input);
+        let mouse = format_panel("", ctx.window_size, ctx.touch.menu_scale()).mouse_select(ctx.input);
+        let mut selection = input.navigate(mouse.hovered.unwrap_or(selection), Format::ALL.len() as u8);
+        if let Some(row) = mouse.clicked {
+            selection = row;
+        }
+        self.state = GameState::FormatSelect { selection };
+
+        if input.back {
+            self.arena.seats.forget_local_partner();
+            self.state = GameState::TitleScreen { selection: title_index(TitleItem::Arena) };
+        } else if input.confirm || mouse.clicked.is_some() {
+            self.settings.format = Format::ALL[selection as usize];
+            self.state = GameState::ChaosSelect { selection: 0 };
+        }
+    }
+
     /// The window the chaos menu is laid out in: all of it, or what the arena's lobby leaves.
     pub(crate) fn chaos_menu_window(&self, ctx: &GameContext) -> Vec2 {
         match self.settings.mode {
@@ -240,8 +269,9 @@ impl PongGame {
         }
         self.state = GameState::ChaosSelect { selection };
 
-        if input.back {
-            self.arena.seats.forget_local_partner();
+        if input.back && is_lobby {
+            self.open_format_select();
+        } else if input.back {
             self.state = GameState::TitleScreen { selection: 0 };
         } else if input.confirm || mouse.clicked.is_some() {
             self.settings.chaos = ChaosMode::ALL[selection as usize];

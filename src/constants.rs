@@ -113,7 +113,8 @@ pub(crate) const GRIP_REACH: f32 = 40.0;
 pub(crate) const GRIP_RADIUS: f32 = 27.0;
 pub(crate) const STEAL_GRACE: f32 = 0.32;
 pub(crate) const CARRY_SPEED: f32 = 0.65;
-pub(crate) const CPU_SHOT_DISTANCE: f32 = 105.0;
+/// From here the computer throws: over midfield, but short of a rival who stayed home.
+pub(crate) const CPU_SHOT_DISTANCE: f32 = 230.0;
 pub(crate) const SHOT_SPEED: f32 = 580.0;
 pub(crate) const MAX_SPEED: f32 = 1200.0;
 

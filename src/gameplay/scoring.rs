@@ -64,7 +64,7 @@ impl PongGame {
                     .cmple(Vec2::new(GOAL_SENSOR_W, GRATE_HEIGHT) * 0.5)
                     .all()
                 {
-                    found.balls_scored.push((ball, side));
+                    found.balls_scored.push((ball, side.opposite()));
                 }
             }
         }
@@ -130,9 +130,9 @@ impl PongGame {
                 let already_scored = found.balls_scored.iter().any(|(bb, _)| *bb == b);
                 if !already_scored {
                     if collision.event.involves(b, left_goal) {
-                        found.balls_scored.push((b, Side::Left));
-                    } else if collision.event.involves(b, right_goal) {
                         found.balls_scored.push((b, Side::Right));
+                    } else if collision.event.involves(b, right_goal) {
+                        found.balls_scored.push((b, Side::Left));
                     }
                 }
             }
@@ -223,7 +223,7 @@ impl PongGame {
         self.concede_goal(ctx, ball, scorer.opposite(), crossed_at);
     }
 
-    /// The winning grill flares and the opposing tong reacts.
+    /// The grill the patty landed on flares, and the tong that failed to defend it reacts.
     pub(crate) fn concede_goal(
         &mut self,
         ctx: &mut GameContext,
@@ -255,7 +255,7 @@ impl PongGame {
     }
 
     fn react_to_goal_against(&mut self, world: &mut World, conceded: Side) {
-        if let Some(grill) = self.playfield.grill(conceded.opposite()) {
+        if let Some(grill) = self.playfield.grill(conceded) {
             set_clip_state(world, grill, GRILL_SCORE);
         }
         if let Some(tong) = self.playfield.paddle(conceded) {
