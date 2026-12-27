@@ -26,9 +26,8 @@ the arrows and Enter or the D-pad and A to choose a seat, create a player,
 pick a look and **Apply**. You can type a name or choose letters on screen.
 Each local player can have a different name and outfit.
 
-Pick candy stripes or ice checks and clip a mustard or berry bow to the hinge.
-The grips turn with your aim and travel with the jaws as you carry a patty.
-**The Food Pyramid** has the same wardrobe and keeps a separate choice.
+Pick candy stripes or ice checks, then a mustard bow, a berry bow, a bandana, a wind-up
+key, a bell or sweatbands. The gear turns with your aim as you carry a patty.
 
 Pause with Escape or Start and open **Players** to change gear mid-match.
 Choose **Cancel** to keep your previous look. **Animate** and **Step pose**
@@ -139,7 +138,9 @@ and verified live in the browser without recompiling Rust.
 
 ## Art and pickups
 
-The tongs share their design with Food Pyramid. A flame boosts shot speed and toasts
+The tongs and the patty are modelled in 3D and drawn from it, the tong anew for every
+direction he aims. The patty shows when he is grabbed, flung or smacked, and any patty after
+the first comes without cheese. A flame boosts shot speed and toasts
 the patty. A knife splits it. In multiball play each tong can hold one patty and each
 goal removes only the scoring patty. The next kickoff comes when all patties score.
 

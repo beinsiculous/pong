@@ -147,9 +147,7 @@ impl PongGame {
             if ctx.delta_time > 0.0 {
                 velocities[index] = (control.target - start) / ctx.delta_time;
             }
-            let axis = control.facing.oriented(Vec2::Y);
-            let rotation = axis.perp_dot(control.aim).atan2(axis.dot(control.aim));
-            self.physics.set_kinematic_target(tong, control.target, rotation);
+            self.physics.set_kinematic_target(tong, control.target, Vec2::Y.angle_to(control.aim));
 
             control.protection = (control.protection - ctx.delta_time).max(0.0);
             if !input.down || input.pressed {
@@ -165,13 +163,12 @@ impl PongGame {
             };
             grabs[index] = control.closed && !previous;
             let jaw = if control.closed { Jaw::Closed } else { Jaw::Open };
-            jaws::drive_tong(ctx.world, tong, control, jaw, None);
+            jaws::drive_tong(ctx.world, tong, control, jaw);
             jaws::apply_tong_collider(ctx.world, tong);
             let shut = ctx
                 .world
                 .get::<ClipStateMachine>(tong)
-                .and_then(|machine| Facing::split(machine.state()))
-                .is_some_and(|(clip, _)| clip == TONG_CLOSED);
+                .is_some_and(|machine| machine.state() == TONG_CLOSED);
             if let Some(collider) = ctx.world.get_mut::<Collider>(tong) {
                 if shut {
                     collider.shape = crate::jaw::tong_collider();
@@ -182,6 +179,16 @@ impl PongGame {
         self.update_grips(ctx, grabs);
         self.knock_patties_loose(ctx);
         velocities
+    }
+
+    /// Draw both tongs the way they have turned, after the physics has turned their bodies.
+    pub(crate) fn draw_turns(&mut self, ctx: &mut GameContext) {
+        for side in [Side::Left, Side::Right] {
+            let Some(tong) = self.playfield.paddle(side) else { continue };
+            let control = self.tongs.get_mut(side);
+            control.turn.swing(control.aim, ctx.delta_time);
+            control.turn.draw(ctx.world, tong, self.sheets.grips.sheet(TONG_LEFT.path));
+        }
     }
 }
 

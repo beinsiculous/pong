@@ -3,39 +3,13 @@
 
 use super::*;
 use crate::constants::{BALL_INITIAL_SPEED, BALL_RADIUS, PADDLE_W, PADDLE_X, TONG_LEFT, TONG_RIGHT};
-use crate::jaw::tong_collider;
+use crate::jaw::{test_sheet, tong_collider};
 use crate::spawning::spawn_paddle;
 
-/// The tong sheet's clips without a texture: the real names and the real frame
-/// counts, at ten frames a second — two frames for each resting clip, three for
-/// the two one-shots, four for `scored_on`. One step is therefore one 100 ms frame.
-fn tong_sheet() -> SpriteSheet {
-    let mut sheet = SpriteSheet {
-        texture: TextureHandle { id: 1 },
-        grid: SheetGrid::new(4, 7),
-        clips: Vec::new(),
-        path: String::new(),
-    };
-    for facing in [Facing::Up, Facing::Down] {
-        let mut clip = |name: String, frames: usize, looping: bool| {
-            let indices = (0..frames as u32).collect::<Vec<u32>>();
-            let clip = AnimationClip::new(indices, 10.0).with_looping(looping);
-            sheet.clips.push((name, clip));
-        };
-        clip(tong_state(TONG_OPEN, facing), 2, true);
-        clip(tong_state(TONG_CLOSED, facing), 2, true);
-        clip(tong_state(TONG_CLOSING, facing), 3, false);
-        clip(tong_state(TONG_OPENING, facing), 3, false);
-        clip(tong_state(TONG_SCORED_ON, facing), 4, false);
-    }
-    sheet
-}
-
 /// A tong spawned the way the game spawns one, resting at `rest`.
-fn tong(world: &mut World, facing: Facing, rest: Jaw) -> EntityId {
-    let sheet = tong_sheet();
-    let tong = spawn_paddle(world, "Tong", PADDLE_X, &TONG_RIGHT, &sheet, facing);
-    lay_tong_jaw(world, tong, facing, rest);
+fn tong(world: &mut World, rest: Jaw) -> EntityId {
+    let tong = spawn_paddle(world, "Tong", PADDLE_X, &TONG_RIGHT, &test_sheet(), Vec2::X);
+    lay_tong_jaw(world, tong, rest);
     tong
 }
 
@@ -64,44 +38,10 @@ fn drawn(world: &World, entity: EntityId) -> (String, usize) {
 }
 
 #[test]
-fn a_face_change_waits_for_rest() {
-    let mut world = World::new();
-    let tong = tong(&mut world, Facing::Up, Jaw::Open);
-    let mut control = TongControl::new(Facing::Up);
-    step(&mut world, 1);
-
-    // From `open`, a downward stick turns the face: the same clip, the other way
-    // up, and the tong stays open through it.
-    drive_tong(&mut world, tong, &mut control, Jaw::Open, Some(Facing::Down));
-    assert_eq!(control.facing, Facing::Down);
-    assert_eq!(state_of(&world, tong), tong_state(TONG_OPEN, Facing::Down));
-
-    // Mid-close the face waits: a clip is not restarted under the tong.
-    drive_tong(&mut world, tong, &mut control, Jaw::Closed, Some(Facing::Down));
-    step(&mut world, 1);
-    assert_eq!(state_of(&world, tong), tong_state(TONG_CLOSING, Facing::Down));
-    drive_tong(&mut world, tong, &mut control, Jaw::Closed, Some(Facing::Up));
-    assert_eq!(
-        state_of(&world, tong),
-        tong_state(TONG_CLOSING, Facing::Down),
-        "the face waits out the clip it is in"
-    );
-    assert_eq!(control.facing, Facing::Down, "and the stick's wish does not move it");
-
-    // Once the jaw has come to rest the face turns, on the spot.
-    step(&mut world, 3);
-    assert_eq!(state_of(&world, tong), tong_state(TONG_CLOSED, Facing::Down));
-    drive_tong(&mut world, tong, &mut control, Jaw::Closed, Some(Facing::Up));
-    assert_eq!(state_of(&world, tong), tong_state(TONG_CLOSED, Facing::Up));
-    assert_eq!(control.facing, Facing::Up);
-}
-
-#[test]
 fn test_a_press_shuts_the_jaw_once_and_a_returned_ball_changes_nothing() {
     let mut world = World::new();
     let mut game = PongGame::default();
-    let sheet = tong_sheet();
-    let tong = spawn_paddle(&mut world, "Left Tong", -PADDLE_X, &TONG_LEFT, &sheet, Facing::Up);
+    let tong = spawn_paddle(&mut world, "Left Tong", -PADDLE_X, &TONG_LEFT, &test_sheet(), Vec2::X);
     let ball = world.spawn().id();
     game.playfield.left_paddle = Some(tong);
     game.playfield.right_paddle = Some(world.spawn().id());
@@ -112,13 +52,9 @@ fn test_a_press_shuts_the_jaw_once_and_a_returned_ball_changes_nothing() {
         event: CollisionEvent { entity_a: ball, entity_b: tong, started, stopped },
         contacts: Vec::new(),
     };
-    let open = tong_state(TONG_OPEN, Facing::Up);
-    let closing = tong_state(TONG_CLOSING, Facing::Up);
-    let closed = tong_state(TONG_CLOSED, Facing::Up);
-
-    let mut control = TongControl::new(Facing::Up);
+    let mut control = TongControl::new(Vec2::X);
     step(&mut world, 1);
-    assert_eq!(state_of(&world, tong), open);
+    assert_eq!(state_of(&world, tong), TONG_OPEN);
 
     // The player pushes at the ball and keeps pushing. Two balls arrive 100 ms
     // apart, the second on a jaw already closing, and neither hit moves the jaw
@@ -137,32 +73,26 @@ fn test_a_press_shuts_the_jaw_once_and_a_returned_ball_changes_nothing() {
         if frame == 2 {
             assert_eq!(found.paddle_hits, vec![(ball, Side::Left)], "and so is the second");
         }
-        drive_tong(&mut world, tong, &mut control, Jaw::Closed, None);
+        drive_tong(&mut world, tong, &mut control, Jaw::Closed);
         step(&mut world, 1);
         played.push(state_of(&world, tong));
     }
 
-    assert_eq!(
-        played,
-        vec![
-            closing.clone(),
-            closing.clone(),
-            closing.clone(),
-            closed.clone(),
-            closed.clone(),
-            closed.clone(),
-            closed,
-        ],
-        "one press, one pass through `closing`, and `closed` holds: nothing restarted it"
+    // 100 ms frames under a 75 ms clip of four: the shut jaw comes on the fifth.
+    let shut_at = played.iter().position(|state| state == TONG_CLOSED).expect("the jaw shuts");
+    assert!((3..=4).contains(&shut_at), "{played:?}");
+    assert!(
+        played[..shut_at].iter().all(|state| state == TONG_CLOSING) && played[shut_at..].iter().all(|state| state == TONG_CLOSED),
+        "one press, one pass through `closing`, and `closed` holds: nothing restarted it: {played:?}"
     );
 }
 
 #[test]
 fn test_the_collider_wears_the_pose_of_the_frame_that_is_drawn() {
     let mut world = World::new();
-    let tong = tong(&mut world, Facing::Up, Jaw::Open);
+    let tong = tong(&mut world, Jaw::Open);
     let mut physics = PhysicsSystem::with_config(PhysicsConfig::top_down());
-    let mut control = TongControl::new(Facing::Up);
+    let mut control = TongControl::new(Vec2::X);
 
     // The jaw's whole travel, shut and open again, one game frame at a time.
     let mut jaws = vec![Jaw::Closed; 6];
@@ -176,16 +106,15 @@ fn test_the_collider_wears_the_pose_of_the_frame_that_is_drawn() {
     // clip it draws from then on.
     step(&mut world, 1);
     for jaw in jaws {
-        drive_tong(&mut world, tong, &mut control, jaw, None);
+        drive_tong(&mut world, tong, &mut control, jaw);
         apply_tong_collider(&mut world, tong);
         physics.update(&mut world, 0.1);
         rebuilds += physics.external_edits_pushed_last_update();
 
         let (clip, frame) = drawn(&world, tong);
-        let (clip_name, facing) = Facing::split(&clip).expect("a tong clip names its facing");
-        let pose = clip_poses(clip_name)[frame];
+        let pose = clip_poses(&clip)[frame];
         let shape = world.get::<Collider>(tong).expect("a tong has a collider").shape.clone();
-        assert_eq!(shape, tong_pose_collider(pose, facing), "the outline follows the frame");
+        assert_eq!(shape, tong_pose_collider(pose), "the outline follows the frame");
 
         if pose == JawPose::Closed {
             shut_frames += 1;
@@ -206,16 +135,15 @@ fn test_the_collider_wears_the_pose_of_the_frame_that_is_drawn() {
 }
 
 /// A meatball resting against the right tong, its centre at `resting_x`, the tong
-/// starting in `shapes[0]` and driven through the rest one physics step each. The
+/// starting in `poses[0]` and driven through the rest one physics step each. The
 /// ball must end court-side of the tong's face, and no faster than twice a serve.
-fn morph_under_a_resting_meatball(resting_x: f32, shapes: &[(JawPose, Facing)]) {
+fn morph_under_a_resting_meatball(resting_x: f32, poses: &[JawPose]) {
     let bound = 2.0 * BALL_INITIAL_SPEED;
     let court_side = PADDLE_X - PADDLE_W / 2.0;
 
     let mut world = World::new();
     let mut physics = PhysicsSystem::with_config(PhysicsConfig::top_down());
-    let sheet = tong_sheet();
-    let tong = spawn_paddle(&mut world, "Right Tong", PADDLE_X, &TONG_RIGHT, &sheet, Facing::Up);
+    let tong = spawn_paddle(&mut world, "Right Tong", PADDLE_X, &TONG_RIGHT, &test_sheet(), Vec2::Y);
     let ball = world.spawn()
         .with(Transform2D::new(Vec2::new(resting_x, TONG_TIP_Y)))
         .with(RigidBody::new_dynamic()
@@ -228,9 +156,9 @@ fn morph_under_a_resting_meatball(resting_x: f32, shapes: &[(JawPose, Facing)]) 
         .id();
 
     let mut touching = false;
-    for &(pose, facing) in shapes {
+    for &pose in poses {
         if let Some(collider) = world.get_mut::<Collider>(tong) {
-            collider.shape = tong_pose_collider(pose, facing);
+            collider.shape = tong_pose_collider(pose);
         }
         physics.update(&mut world, 1.0 / 60.0);
         for collision in physics.take_collision_events() {
@@ -263,24 +191,14 @@ fn test_a_close_under_a_resting_meatball_leaves_it_on_the_court_and_unflung() {
     morph_under_a_resting_meatball(
         PADDLE_X - TONG_TIP_OPEN.x - TONG_PAD_HALF_WIDTH - BALL_RADIUS,
         &[
-            (JawPose::Open, Facing::Up),
-            (JawPose::Wide, Facing::Up),
-            (JawPose::Narrow, Facing::Up),
-            (JawPose::Closed, Facing::Up),
-            (JawPose::Narrow, Facing::Up),
-            (JawPose::Wide, Facing::Up),
-            (JawPose::Open, Facing::Up),
+            JawPose::Open,
+            JawPose::Wide,
+            JawPose::Narrow,
+            JawPose::Closed,
+            JawPose::Narrow,
+            JawPose::Wide,
+            JawPose::Open,
         ],
-    );
-}
-
-#[test]
-fn test_a_face_turning_under_a_resting_meatball_leaves_it_on_the_court_and_unflung() {
-    // The largest jump a jaw makes in one frame is not a pose but the turn: the whole
-    // open shape mirrored in y, the pad the ball rests on leaving for the other end.
-    morph_under_a_resting_meatball(
-        PADDLE_X - TONG_TIP_OPEN.x - TONG_PAD_HALF_WIDTH - BALL_RADIUS,
-        &[(JawPose::Open, Facing::Up), (JawPose::Open, Facing::Down), (JawPose::Open, Facing::Down)],
     );
 }
 
@@ -292,11 +210,11 @@ fn test_an_opening_jaw_sweeping_into_a_resting_meatball_pushes_it_off_unflung() 
     morph_under_a_resting_meatball(
         PADDLE_X - PADDLE_W / 2.0 - BALL_RADIUS,
         &[
-            (JawPose::Closed, Facing::Up),
-            (JawPose::Narrow, Facing::Up),
-            (JawPose::Wide, Facing::Up),
-            (JawPose::Open, Facing::Up),
-            (JawPose::Open, Facing::Up),
+            JawPose::Closed,
+            JawPose::Narrow,
+            JawPose::Wide,
+            JawPose::Open,
+            JawPose::Open,
         ],
     );
 }

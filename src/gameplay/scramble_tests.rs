@@ -380,3 +380,27 @@ fn the_computer_does_not_take_a_held_patty_while_it_reaches_for_a_loose_one() {
     let tongs = harness.game().tongs;
     assert_eq!((tongs.left.held, tongs.right.held), (Some(held), None));
 }
+
+#[test]
+fn a_rematch_starts_on_the_cheese_patty_with_nothing_to_react_to() {
+    let mut harness = kickoff();
+    harness.game_mut().settings.chaos = ChaosMode::Ridiculous;
+    harness.step(FRAME, &[KeyPressed(KeyD)]);
+    let [first, bare] = harness.game().balls.all()[..] else { panic!("two are served") };
+    harness.context(|game, _| game.physics.reset_body(first, Vec2::new(GOAL_SENSOR_X, 0.0)));
+    harness.step(FRAME, &[KeyReleased(KeyD)]);
+    assert_eq!(harness.game().balls.primary, Some(bare), "the bare one is left");
+    let [cheese, plain] = [&harness.game().sheets.meatball, &harness.game().sheets.bare_patty].map(|sheet| sheet.texture.id);
+    let worn = |harness: &GameHarness<PongGame>| harness.world().get::<Sprite>(bare).unwrap().texture_handle;
+    assert_eq!(worn(&harness), plain);
+    harness.context(|game, ctx| {
+        // He was in a grip when the rematch was asked for.
+        *ctx.world.get_mut::<PattyMotion>(bare).unwrap() = PattyMotion { holder: Some(0), velocity: Vec2::ZERO };
+        game.settings.chaos = ChaosMode::Normal;
+        game.start_match(ctx);
+        game.state = GameState::Playing;
+    });
+    harness.step(FRAME, &[]);
+    assert_eq!(worn(&harness), cheese);
+    assert_eq!(harness.world().get::<ClipStateMachine>(bare).unwrap().state(), MEATBALL_IDLE);
+}

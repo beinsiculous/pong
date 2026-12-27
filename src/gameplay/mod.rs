@@ -1,8 +1,9 @@
 //! The in-match update loop, split by responsibility:
 //!
 //! - [`paddles`] — player input and CPU AI paddle movement
-//! - [`jaws`] — the jaws' intent, the facing, and the collider the frame wears
+//! - [`jaws`] — the jaws' intent and the collider the frame wears
 //! - [`balls`] — ball velocity maintenance, extra-ball spawning/teardown
+//! - [`patties`] — what a patty's face says about how he moves
 //! - [`scoring`] — goal detection, point awards, win condition
 //! - [`flow`] — match lifecycle (serve, game over, reset, entity visibility)
 
@@ -11,9 +12,11 @@ mod flow;
 mod grip;
 mod jaws;
 mod paddles;
+mod patties;
 mod scoring;
 
 pub(crate) use jaws::drive_tong;
+pub(crate) use patties::{act_out, settle, PattyMotion};
 
 use engine_core::prelude::*;
 use crate::constants::*;
@@ -83,6 +86,7 @@ impl PongGame {
         let collisions: Vec<CollisionData> = self.physics.take_collision_events();
 
         self.bound_patties(ctx.world);
+        self.act_out_patties(ctx.world);
         self.check_goals(ctx, &collisions);
         self.check_powerup_collisions(ctx, &collisions);
         self.update_powerup_spawns(ctx);

@@ -6,9 +6,12 @@ pub(crate) const WIN_H: f32 = 600.0;
 // --- the sheets ---------------------------------------------------------------------
 // Use the opaque box in the reference cell so bows and flames cannot enlarge a hit.
 
-const TONG_CELL: Vec2 = Vec2::new(64.0, 96.0);
-/// The tong's `closed` frame — frame 5 of the sheet: 22 x 78, centred in its cell.
-const TONG_CLOSED_BOUNDS: (Vec2, Vec2) = (Vec2::new(21.0, 9.0), Vec2::new(43.0, 87.0));
+/// Square, because he is drawn turned every way about its middle.
+pub(crate) const TONG_CELL: Vec2 = Vec2::new(112.0, 112.0);
+/// The tong's `closed_00` frame, tips up: 22 x 78, centred in its cell.
+const TONG_CLOSED_BOUNDS: (Vec2, Vec2) = (Vec2::new(45.0, 17.0), Vec2::new(67.0, 95.0));
+/// How fast the picture swings toward a new aim, in radians a second: a quarter turn in 75 ms.
+pub(crate) const TURN_SPEED: f32 = std::f32::consts::FRAC_PI_2 / 0.075;
 
 const MEATBALL_CELL: Vec2 = Vec2::new(48.0, 48.0);
 const MEATBALL_BODY_BOUNDS: (Vec2, Vec2) = (Vec2::new(9.0, 20.0), Vec2::new(40.0, 45.0));
@@ -34,28 +37,22 @@ const FLAME_IDLE_BOUNDS: (Vec2, Vec2) = (Vec2::new(9.0, 4.0), Vec2::new(25.0, 31
 const COURT_TILE_CELL: Vec2 = Vec2::new(64.0, 64.0);
 const COURT_EDGE_CELL: Vec2 = Vec2::new(64.0, 16.0);
 
-/// Turn both facings to match the opening aim of each player.
-pub(crate) const PREVIEW_TURN: ImageRotation = ImageRotation::Right;
-pub(crate) const CANDY_MUSTARD: &str = "sprites/ai_tong_candy_mustard.aseprite";
-pub(crate) const CANDY_BERRY: &str = "sprites/ai_tong_candy_berry.aseprite";
-pub(crate) const ICE_MUSTARD: &str = "sprites/ai_tong_ice_mustard.aseprite";
-pub(crate) const ICE_BERRY: &str = "sprites/ai_tong_ice_berry.aseprite";
-
 pub(crate) const TONG_LEFT: SheetSpec = SheetSpec {
-    path: "sprites/ai_tong_candy.aseprite",
+    path: "sprites/ai_tong_candy_3d.png",
     cell: TONG_CELL,
     bounds: TONG_CLOSED_BOUNDS,
 };
 pub(crate) const TONG_RIGHT: SheetSpec = SheetSpec {
-    path: "sprites/ai_tong_ice.aseprite",
+    path: "sprites/ai_tong_ice_3d.png",
     cell: TONG_CELL,
     bounds: TONG_CLOSED_BOUNDS,
 };
 pub(crate) const MEATBALL: SheetSpec = SheetSpec {
-    path: "sprites/ai_tong_patty.aseprite",
+    path: "sprites/ai_tong_patty_3d.png",
     cell: MEATBALL_CELL,
     bounds: MEATBALL_BODY_BOUNDS,
 };
+pub(crate) const BARE_PATTY: SheetSpec = SheetSpec { path: "sprites/ai_tong_patty_bare_3d.png", ..MEATBALL };
 pub(crate) const GRILL_LEFT: SheetSpec = SheetSpec {
     path: "sprites/ai_tong_grill_left_96x192.aseprite",
     cell: GRILL_CELL,
@@ -116,6 +113,8 @@ pub(crate) const CARRY_SPEED: f32 = 0.65;
 /// From here the computer throws: over midfield, but short of a rival who stayed home.
 pub(crate) const CPU_SHOT_DISTANCE: f32 = 230.0;
 pub(crate) const SHOT_SPEED: f32 = 580.0;
+/// Faster than any serve or knock and slower than any throw: from here a patty looks flung.
+pub(crate) const FLUNG_SPEED: f32 = 400.0;
 pub(crate) const MAX_SPEED: f32 = 1200.0;
 
 /// The tong's collider — the closed tong's measured box as a vertical capsule: 22
@@ -205,9 +204,7 @@ mod tests {
     use super::*;
     use crate::spawning::{
         collect_machine, goal_fire_machine, grill_machine, meatball_machine, pickup_machine,
-        tong_machine,
     };
-    use crate::types::{Facing, Jaw};
     use engine_core::assets::sprite_sheet::prepare_sheet;
 
     /// The reference frame's opaque size, as the sheet declares it.
@@ -215,26 +212,16 @@ mod tests {
         spec.bounds.1 - spec.bounds.0
     }
 
-    /// Every tong machine a sheet has to answer for: both facings, at both jaws a tong
-    /// can rest at.
-    fn tong_machines() -> Vec<ClipStateMachine> {
-        let mut machines = Vec::new();
-        for facing in [Facing::Up, Facing::Down] {
-            for rest in [Jaw::Open, Jaw::Closed] {
-                machines.push(tong_machine(facing, rest));
-            }
-        }
-        machines
-    }
-
     #[test]
     fn test_every_state_plays_a_clip_its_sheet_really_has() {
-        // A repacked grid can break frame swaps even when every tag still exists.
+        // A repacked grid can break frame swaps even when every tag still exists. The tong's
+        // clips are looked up by heading, and `jaw`'s and `grips`' tests hold those.
         let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
         let sheets = [
-            (&TONG_LEFT, tong_machines(), (4, 7)),
-            (&TONG_RIGHT, tong_machines(), (4, 7)),
-            (&MEATBALL, vec![meatball_machine(), goal_fire_machine()], (4, 6)),
+            (&TONG_LEFT, Vec::new(), (12, 34)),
+            (&TONG_RIGHT, Vec::new(), (12, 34)),
+            (&MEATBALL, vec![meatball_machine(), goal_fire_machine()], (4, 15)),
+            (&BARE_PATTY, vec![meatball_machine(), goal_fire_machine()], (4, 15)),
             (&BURGER, Vec::new(), (4, 4)),
             (&GRILL_LEFT, vec![grill_machine()], (4, 2)),
             (&GRILL_RIGHT, vec![grill_machine()], (4, 2)),

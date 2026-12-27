@@ -9,6 +9,8 @@
 
 use engine_core::prelude::*;
 use crate::constants::*;
+use crate::gameplay::PattyMotion;
+use crate::heading::DrawnTurn;
 use crate::jaw::jaw_collider;
 use crate::types::*;
 
@@ -19,42 +21,41 @@ fn art_components(sheet: &SpriteSheet, spec: &SheetSpec) -> (Sprite, SpriteAnima
     (sheet.sprite().with_offset(spec.sprite_offset()), sheet.animation())
 }
 
-/// A tong's states: five clips in each of the two facings, ten states in all.
+/// A tong's states, one for each of his five clips.
 ///
 /// The jaw opens and shuts as two one-shots — `closing` runs into `closed`, `opening`
 /// back into `open` — and both ends of that are resting states the player holds it in.
-/// A goal against plays `scored_on` and returns the tong to the jaw it rests at, which
-/// is the open one for every tong but Easy's CPU, whose flat, classic return is built
-/// in here (D13).
-pub(crate) fn tong_machine(facing: Facing, rest: Jaw) -> ClipStateMachine {
-    let rest_clip = rest.clip();
-    let mut states = Vec::with_capacity(10);
-    for side in [Facing::Up, Facing::Down] {
-        let open = tong_state(TONG_OPEN, side);
-        let closing = tong_state(TONG_CLOSING, side);
-        let closed = tong_state(TONG_CLOSED, side);
-        let opening = tong_state(TONG_OPENING, side);
-        let scored_on = tong_state(TONG_SCORED_ON, side);
-        states.push((open.clone(), ClipState::staying(open.clone())));
-        states.push((closing.clone(), ClipState::new(closing, OnFinished::Next(closed.clone()))));
-        states.push((closed.clone(), ClipState::staying(closed)));
-        states.push((opening.clone(), ClipState::new(opening, OnFinished::Next(open))));
-        states.push((
-            scored_on.clone(),
-            ClipState::new(scored_on, OnFinished::Next(tong_state(rest_clip, side))),
-        ));
-    }
-    ClipStateMachine::new(tong_state(rest_clip, facing), states)
+/// A goal against plays `scored_on` and returns the tong to the jaw it rests at.
+pub(crate) fn tong_machine(rest: Jaw) -> ClipStateMachine {
+    let then = |clip: &str, next: &str| (clip.to_string(), ClipState::new(clip, OnFinished::Next(next.to_string())));
+    let stays = |clip: &str| (clip.to_string(), ClipState::staying(clip));
+    ClipStateMachine::new(
+        rest.clip(),
+        vec![
+            stays(TONG_OPEN),
+            then(TONG_CLOSING, TONG_CLOSED),
+            stays(TONG_CLOSED),
+            then(TONG_OPENING, TONG_OPEN),
+            then(TONG_SCORED_ON, rest.clip()),
+        ],
+    )
 }
 
-/// The meatball's states: `toasted` while a flame's speed boost runs, `idle`
-/// otherwise. Both hold their last frame — the boost's timer is what ends the toast.
+/// The patty's states: `toasted` while a flame's speed boost runs, whose timer ends it, and
+/// otherwise what `gameplay::patties` reads off his motion. A smack at speed runs on into the
+/// flight it bounced him into, and a slow one settles.
 pub(crate) fn meatball_machine() -> ClipStateMachine {
+    let then = |state: &str, clip: &str, next: &str| (state.to_string(), ClipState::new(clip, OnFinished::Next(next.to_string())));
+    let stays = |clip: &str| (clip.to_string(), ClipState::staying(clip));
     ClipStateMachine::new(
         MEATBALL_IDLE,
         vec![
-            (MEATBALL_IDLE.to_string(), ClipState::staying(MEATBALL_IDLE)),
-            (MEATBALL_TOASTED.to_string(), ClipState::staying(MEATBALL_TOASTED)),
+            stays(MEATBALL_IDLE),
+            stays(MEATBALL_TOASTED),
+            stays(PATTY_FLUNG),
+            then(PATTY_GRABBED, PATTY_GRABBED, MEATBALL_IDLE),
+            then(PATTY_SMACKED, PATTY_SMACKED, PATTY_FLUNG),
+            then(PATTY_BUMPED, PATTY_SMACKED, MEATBALL_IDLE),
         ],
     )
 }
@@ -119,46 +120,44 @@ pub(crate) fn spawn_effect(
     }
 }
 
-/// Spawn one tong at `x`, facing `facing`. The left and right tongs are separate
-/// sheets — the art carries both halves of the character — so nothing is mirrored
-/// through a negative `Sprite.scale`; the `_down` clips are drawn cells, and the
-/// collider's `_down` form is their mirror.
+/// Spawn one tong at `x`, his tips toward `aim`.
 ///
-/// The tong is born resting on an open jaw, wearing that pose's collider, so the
-/// outline is the art's from the first frame rather than one frame behind it. A match
-/// start re-lays the jaw its difficulty rests at.
+/// He is born resting on an open jaw, wearing that pose's collider, so the outline is
+/// the art's from the first frame rather than one frame behind it.
 pub(crate) fn spawn_paddle(
     world: &mut World,
     name: &str,
     x: f32,
     spec: &SheetSpec,
     sheet: &SpriteSheet,
-    facing: Facing,
+    aim: Vec2,
 ) -> EntityId {
     let (sprite, animation) = art_components(sheet, spec);
-    world.spawn()
+    let tong = world.spawn()
         .with(Name::new(name))
         .with(Transform2D::from_parts(Vec2::new(x, 0.0), 0.0, spec.scale()))
         .with(sprite)
         .with(animation)
-        .with(tong_machine(facing, Jaw::Open))
+        .with(tong_machine(Jaw::Open))
         .with(RigidBody::new_kinematic())
-        .with(Collider::new(jaw_collider(Jaw::Open, facing))
+        .with(Collider::new(jaw_collider(Jaw::Open))
             .with_friction(0.0)
             .with_restitution(1.0))
-        .id()
+        .id();
+    DrawnTurn::new(aim).draw(world, tong, sheet);
+    tong
 }
 
 /// Re-lay a tong's jaw: the machine that rests at this jaw and returns to it after a
 /// goal, and the collider that jaw wears. A jaw's rest is part of the machine's table
 /// rather than a runtime flag, so a tong laid at another jaw gets a new machine — and,
 /// the machine starting afresh, its clip is selected again from the top.
-pub(crate) fn lay_tong_jaw(world: &mut World, tong: EntityId, facing: Facing, rest: Jaw) {
+pub(crate) fn lay_tong_jaw(world: &mut World, tong: EntityId, rest: Jaw) {
     if let Some(machine) = world.get_mut::<ClipStateMachine>(tong) {
-        *machine = tong_machine(facing, rest);
+        *machine = tong_machine(rest);
     }
     if let Some(collider) = world.get_mut::<Collider>(tong) {
-        collider.shape = jaw_collider(rest, facing);
+        collider.shape = jaw_collider(rest);
     }
 }
 
@@ -310,6 +309,7 @@ impl PongGame {
             .with(sprite)
             .with(animation)
             .with(meatball_machine())
+            .with(PattyMotion::default())
             .with(RigidBody::new_dynamic()
                 .with_gravity_scale(0.0)
                 .with_rotation_locked(true)
@@ -320,6 +320,15 @@ impl PongGame {
                 .with_friction(0.0)
                 .with_restitution(1.0))
             .id()
+    }
+
+    /// Every patty after the first is the bare one, so two in play are told apart.
+    pub(crate) fn spawn_another_ball(&self, world: &mut World) -> EntityId {
+        let ball = self.spawn_ball(world, &self.next_extra_ball_name());
+        if let Some(sprite) = world.get_mut::<Sprite>(ball) {
+            sprite.texture_handle = self.sheets.bare_patty.texture.id;
+        }
+        ball
     }
 
     /// The loaded sheet a pickup kind wears.
@@ -379,49 +388,20 @@ mod tests {
     }
 
     #[test]
-    fn test_a_tong_machine_names_ten_clips_and_returns_to_the_jaw_it_rests_at() {
-        let clips = [TONG_OPEN, TONG_CLOSING, TONG_CLOSED, TONG_OPENING, TONG_SCORED_ON];
-        for facing in [Facing::Up, Facing::Down] {
-            for rest in [Jaw::Open, Jaw::Closed] {
-                let machine = tong_machine(facing, rest);
-                assert_eq!(machine.states().len(), 10, "five clips in each of two facings");
-                assert_eq!(
-                    machine.state(),
-                    tong_state(rest.clip(), facing),
-                    "a tong is born at the jaw its match rests it at"
-                );
-
-                let row = |clip: &str| {
-                    let state = tong_state(clip, facing);
-                    machine
-                        .states()
-                        .iter()
-                        .find(|(name, _)| *name == state)
-                        .map(|(_, row)| row.clone())
-                        .unwrap_or_else(|| panic!("'{state}' is a state of this machine"))
-                };
-                for clip in clips {
-                    // The state's name is the clip's name: the sidecar is the contract.
-                    assert_eq!(row(clip).clip, tong_state(clip, facing));
-                }
-
-                assert!(matches!(row(TONG_OPEN).on_finished, OnFinished::Stay));
-                assert!(matches!(row(TONG_CLOSED).on_finished, OnFinished::Stay));
-                assert_eq!(
-                    row(TONG_CLOSING).on_finished,
-                    OnFinished::Next(tong_state(TONG_CLOSED, facing)),
-                    "a close ends shut"
-                );
-                assert_eq!(
-                    row(TONG_OPENING).on_finished,
-                    OnFinished::Next(tong_state(TONG_OPEN, facing)),
-                    "an opening ends open"
-                );
-                assert_eq!(
-                    row(TONG_SCORED_ON).on_finished,
-                    OnFinished::Next(tong_state(rest.clip(), facing)),
-                    "and a goal played out comes back to the jaw the match rests at"
-                );
+    fn a_tong_goes_back_to_the_jaw_he_rests_at() {
+        for rest in [Jaw::Open, Jaw::Closed] {
+            let machine = tong_machine(rest);
+            assert_eq!(machine.state(), rest.clip(), "he is born at rest");
+            for (clip, next) in [
+                (TONG_OPEN, None),
+                (TONG_CLOSING, Some(TONG_CLOSED)),
+                (TONG_CLOSED, None),
+                (TONG_OPENING, Some(TONG_OPEN)),
+                (TONG_SCORED_ON, Some(rest.clip())),
+            ] {
+                let expected = next.map_or(OnFinished::Stay, |next| OnFinished::Next(next.to_string()));
+                assert_eq!(machine.on_finished_for_state(clip), Some(&expected), "{clip}");
+                assert_eq!(machine.clip_for_state(clip), Some(clip));
             }
         }
     }
