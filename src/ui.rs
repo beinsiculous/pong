@@ -38,24 +38,26 @@ fn aiming() -> [GameAction; 4] {
 }
 
 /// The localized line under `key`, naming the controls as now bound: `{p1_move}`, `{p1_aim}`
-/// and `{p1}` are player one's movement keys, aim keys and `Action1`, `{p2...}` player two's, and
+/// and `{p1}` are player one's movement keys, aim keys and `Action1`, `{p1_name}` what they go by,
+/// `{p2...}` player two's, and
 /// `{pad...}` the gamepad's. Two players whose gamepads differ are both named, and one without a
 /// gamepad is not.
 pub(crate) fn control_prompt(ctx: &GameContext, players: &InputSettings, lone_player: bool, key: &str) -> String {
     let strings = &ctx.strings;
     let mut line = strings.tr(key).to_string();
-    let seats = [(PlayerId::P1, "p1", "hud.p1"), (PlayerId::P2, "p2", "hud.p2")];
-    for (player, name, _) in seats {
+    let seats = [(PlayerId::P1, "p1"), (PlayerId::P2, "p2")];
+    for (player, name) in seats {
         line = line
             .replace(&format!("{{{name}_move}}"), &key_cluster(strings, players, player, MOVEMENT))
             .replace(&format!("{{{name}_aim}}"), &key_cluster(strings, players, player, aiming()))
+            .replace(&format!("{{{name}_name}}"), &ctx.identities.label(player))
             .replace(&format!("{{{name}}}"), &players.prompt_label(player, GameAction::Action1));
     }
     let on_pads = |of: &dyn Fn(PlayerId) -> String| {
-        let named: Vec<(&str, String)> = seats
+        let named: Vec<(String, String)> = seats
             .into_iter()
             .filter(|&(player, ..)| has_pad(players, lone_player, player))
-            .map(|(player, _, title)| (strings.tr(title), of(player)))
+            .map(|(player, _)| (ctx.identities.label(player), of(player)))
             .collect();
         match named.as_slice() {
             [(first, one), (second, other)] if one != other => format!("{first} {one}, {second} {other}"),
@@ -126,7 +128,7 @@ impl PongGame {
     pub(crate) fn draw_ui(&self, ctx: &mut GameContext) {
         if let Some(players) = self.wardrobe.as_ref().filter(|players| players.is_open()) {
             self.player_font
-                .draw(ctx, |ctx| players.draw(ctx, |ui, preview, path| self.sheets.grips.preview(ui, preview, path)));
+                .draw(ctx, |ctx| players.draw(ctx, |ui, preview, look| self.sheets.grips.preview(ui, preview, *look)));
         } else {
             self.draw_current_screen(ctx);
         }
@@ -176,7 +178,7 @@ impl PongGame {
                 TitleItem::TwoPlayer => strings.tr("title.two").to_string(),
                 TitleItem::Arena => strings.tr("title.arena").to_string(),
                 TitleItem::Achievements => strings.tr("title.achievements").to_string(),
-                TitleItem::Players => strings.tr("players.title").to_string(),
+                TitleItem::Players => strings.tr("players.profileTitle").to_string(),
                 TitleItem::Settings => strings.tr("title.settings").to_string(),
                 TitleItem::Language => format!(
                     "{}: {}",
@@ -340,25 +342,24 @@ impl PongGame {
 
     fn draw_gameplay_hud(&self, ctx: &mut GameContext) {
         let view = ctx.game_ui_bounds();
-        let score_text = match self.settings.mode {
-            GameMode::SinglePlayer => format!(
-                "{}   {} : {}   {}",
-                ctx.strings.tr("hud.you"), self.score.left,
-                self.score.right, ctx.strings.tr("hud.cpu"),
-            ),
-            GameMode::TwoPlayer | GameMode::Arena => format!(
-                "{}   {} : {}   {}",
-                ctx.strings.tr("hud.p1"), self.score.left,
-                self.score.right, ctx.strings.tr("hud.p2"),
-            ),
-        };
         let panel = Color::new(0.075, 0.06, 0.12, 0.94);
         let cream = Color::new(1.0, 0.96, 0.82, 1.0);
+        let named = |player| (ctx.identities.label(player), ctx.identities.color(player).color());
+        let [(left, left_color), (right, right_color)] = match self.settings.mode {
+            GameMode::SinglePlayer => ["hud.you", "hud.cpu"].map(|key| (ctx.strings.tr(key).to_string(), cream)),
+            GameMode::TwoPlayer | GameMode::Arena => [PlayerId::P1, PlayerId::P2].map(named),
+        };
+        let score_parts = [
+            (left, left_color),
+            (format!("   {} : {}   ", self.score.left, self.score.right), cream),
+            (right, right_color),
+        ];
         // The Pirate font makes a 1 look like an apostrophe. Names and scores share the plain face.
         let score_target_size = ctx.touch.hud_font_size(18., 12.);
         let scaled = ctx.touch.menu_scale() > 1.0;
         self.player_font.draw(ctx, |ctx| {
-            let natural_width = ctx.ui.measure_text_styled(&score_text, score_target_size).x;
+            let widths = score_parts.each_ref().map(|(text, _)| ctx.ui.measure_text_styled(text, score_target_size).x);
+            let natural_width: f32 = widths.iter().sum();
             let plate_width = if scaled {
                 (natural_width + 20.).max(192.).min(view.width - 16.)
             } else {
@@ -376,9 +377,13 @@ impl PongGame {
                 plate_height,
             );
             ctx.ui.rect_rounded(score, panel, 8.);
-            let size = score_target_size * ((score.width - 12.) / natural_width.max(1.)).min(1.);
-            ctx.ui
-                .label_in_bounds_styled(&score_text, score, TextAlign::Center, cream, size, 0.);
+            let shrink = ((score.width - 12.) / natural_width.max(1.)).min(1.);
+            let mut x = score.center().x - natural_width * shrink * 0.5;
+            for ((text, color), width) in score_parts.iter().zip(widths) {
+                let part = Rect::new(x, score.y, width * shrink, score.height);
+                ctx.ui.label_in_bounds_styled(text, part, TextAlign::Center, *color, score_target_size * shrink, 0.);
+                x += part.width;
+            }
             self.draw_player_labels(ctx, panel, cream, plate_width);
         });
 
@@ -422,7 +427,12 @@ impl PongGame {
                 } else {
                     "help.hold"
                 };
-                let mut lines = vec!["serve.prompt", ctx.touch.wording("help.p1", "touch.pads")];
+                let controls_line = match ctx.touch.style() {
+                    Some(TouchStyle::Sticks) => "touch.sticks",
+                    Some(TouchStyle::Dpads) => "touch.pads",
+                    None => "help.p1",
+                };
+                let mut lines = vec!["serve.prompt", controls_line];
                 if self.settings.mode == GameMode::TwoPlayer {
                     lines.push("help.p2");
                 }
@@ -444,16 +454,17 @@ impl PongGame {
                             area.width,
                             height,
                         );
-                        let width = ctx.ui.measure_text_styled(&line, text_size).x;
-                        let size = height.min(text_size * ((area.width - 20.) / width.max(1.)).min(1.));
-                        ctx.ui.label_in_bounds_styled(
-                            &line,
-                            row,
-                            TextAlign::Center,
-                            cream,
-                            size,
-                            0.,
-                        );
+                        let write = |ctx: &mut GameContext| {
+                            let width = ctx.ui.measure_text_styled(&line, text_size).x;
+                            let size = height.min(text_size * ((area.width - 20.) / width.max(1.)).min(1.));
+                            ctx.ui.label_in_bounds_styled(&line, row, TextAlign::Center, cream, size, 0.);
+                        };
+                        // A line that names the players is in the face their codes are always in.
+                        if !lone_player && ["help.p1", "help.p2", "help.pad"].contains(key) {
+                            self.player_font.draw(ctx, write);
+                        } else {
+                            write(ctx);
+                        }
                     }
                 }
             }
@@ -461,10 +472,11 @@ impl PongGame {
                 let msg_key = match (self.settings.mode, *left_wins) {
                     (GameMode::SinglePlayer, true) => "over.you_win",
                     (GameMode::SinglePlayer, false) => "over.cpu_wins",
-                    (GameMode::TwoPlayer | GameMode::Arena, true) => "over.p1_wins",
-                    (GameMode::TwoPlayer | GameMode::Arena, false) => "over.p2_wins",
+                    (GameMode::TwoPlayer | GameMode::Arena, true) => "over.wins",
+                    (GameMode::TwoPlayer | GameMode::Arena, false) => "over.wins",
                 };
-                let msg = ctx.strings.tr(msg_key).to_string();
+                let winner = ctx.identities.label(if *left_wins { PlayerId::P1 } else { PlayerId::P2 });
+                let msg = ctx.strings.tr(msg_key).replace("{player}", &winner);
                 let again = match ctx.touch.label(GameAction::Action1) {
                     Some(button) => ctx.strings.tr("touch.again").replace("{button}", button),
                     None => control_prompt(ctx, &ctx.players.for_match(lone_player), lone_player, "over.again"),
@@ -472,7 +484,12 @@ impl PongGame {
                 let hint = ctx.strings.tr(ctx.touch.wording("over.hint", "touch.over_hint")).to_string();
                 let style = self.menu_style();
                 let panel = MenuPanel::new(&msg, view.center(), 340.0, 1).scaled(ctx.touch.menu_scale());
-                let y = panel.begin(ctx.ui, &style);
+                let mut y = 0.;
+                if lone_player {
+                    y = panel.begin(ctx.ui, &style);
+                } else {
+                    self.player_font.draw(ctx, |ctx| y = panel.begin(ctx.ui, &style));
+                }
                 panel.line(ctx.ui, y, &again, &style);
                 panel.hint(ctx.ui, &hint, &style);
             }

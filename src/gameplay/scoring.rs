@@ -1,7 +1,7 @@
 //! Goal detection and scoring: how a tong and a grill react to a hit and to a goal,
 //! point awards, the between-points respawn, and the match win condition.
 
-use super::{entity_position, ripple_grid};
+use super::entity_position;
 use crate::constants::*;
 use crate::effects;
 use crate::spawning::{goal_fire_machine, spawn_effect};
@@ -157,8 +157,8 @@ impl PongGame {
         found
     }
 
-    /// Spawn paddle-hit visuals: a directional particle burst plus a grid
-    /// ripple. Runs after the speed-boost pass so velocities are settled
+    /// Spawn paddle-hit visuals: a directional particle burst.
+    /// Runs after the speed-boost pass so velocities are settled
     /// before positions are read. The burst keeps the paddle-side colour — every
     /// sprite is the art's own now, so this is the last place a side's colour shows.
     pub(crate) fn spawn_paddle_hit_visuals(&mut self, ctx: &mut GameContext, hits: &[(EntityId, Side)]) {
@@ -187,7 +187,6 @@ impl PongGame {
         for (pos, color, normal) in hit_events {
             let burst = effects::paddle_hit_burst(color, normal, &theme, self.sheets.white);
             ctx.particles.spawn_burst(pos, &burst);
-            ripple_grid(ctx.world, pos, HIT_RIPPLE_STRENGTH, HIT_RIPPLE_RADIUS);
         }
         // Two balls hitting in one frame are two hits, as they are two bursts.
         for &(_, side) in hits {
@@ -218,7 +217,6 @@ impl PongGame {
             };
             let explosion = effects::goal_explosion(explosion_color, &theme, self.sheets.white);
             ctx.particles.spawn_burst(at, &explosion);
-            ripple_grid(ctx.world, at, 800.0, 180.0);
         }
         self.concede_goal(ctx, ball, scorer.opposite(), crossed_at);
     }

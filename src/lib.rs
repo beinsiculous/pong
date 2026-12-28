@@ -27,6 +27,12 @@ mod settings_tests;
 mod power_ups;
 mod spawning;
 #[cfg(test)]
+mod touch_stick_handoff_tests;
+#[cfg(test)]
+mod touch_stick_order_tests;
+#[cfg(test)]
+mod touch_stick_tests;
+#[cfg(test)]
 mod touch_tests;
 mod types;
 mod wardrobe;
@@ -67,6 +73,9 @@ pub fn game_config(asset_base: &str) -> GameConfig {
         .with_asset_base_path(asset_base)
         .with_touch_controls(
             TouchControls::new(TouchLayout::MoveAimAction)
+                .with_style(TouchStyle::Sticks)
+                .with_style_setting(menu::TOUCH_CONTROLS_SETTING)
+                .with_aim_stick_hold(true)
                 .with_button(GameAction::Action1, "Grip"),
         )
         .with_default_bindings(controls::default_bindings())
@@ -84,6 +93,10 @@ impl Game for PongGame {
         // Names and descriptions come from the locale tables; the title menu's Language item
         // re-registers on a locale switch.
         achievements::register_all(achievements, strings);
+    }
+
+    fn list_wardrobe(&self) -> engine_core::players_menu::WardrobeListing {
+        grips::listing()
     }
 
     fn init(&mut self, ctx: &mut GameContext) {
@@ -140,10 +153,6 @@ impl Game for PongGame {
         self.playfield.left_goal = Some(spawn_goal_sensor(ctx.world, "Left Goal", -GOAL_SENSOR_X));
         self.playfield.right_goal = Some(spawn_goal_sensor(ctx.world, "Right Goal", GOAL_SENSOR_X));
 
-        // The grid is the engine's now (D5): it simulates and draws the backdrop
-        // entity, and gameplay events queue impulses into it.
-        self.playfield.backdrop = Some(spawn_backdrop(ctx.world, &self.current_theme()));
-
         controls::settle(ctx.players);
         self.music.start(ctx);
         log::info!("tong: init complete");
@@ -158,6 +167,8 @@ impl Game for PongGame {
                 ctx.time_scale = self.pause.time_scale();
                 self.emit_collider_overlay(ctx);
             }
+            // The last press on the creator starts the match, whose pieces were hidden until now.
+            self.update_entity_visibility(ctx);
             self.draw_ui(ctx);
             return;
         }

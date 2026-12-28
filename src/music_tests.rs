@@ -1,7 +1,7 @@
 //! Tong's music through the real game and the engine's harness, whose audio manager
 //! plays the committed song on its virtual clock: the sidecar's shape, the four moments
-//! and the sources they trigger on, the pause jam keyed to the menu's navigation, the beat
-//! pulse, a match start deciding by the song in the slot, and a missing bank leaving the
+//! and the sources they trigger on, the pause jam keyed to the menu's navigation, a
+//! match start deciding by the song in the slot, and a missing bank leaving the
 //! game silent and counting every trigger it refuses.
 
 use std::path::{Path, PathBuf};
@@ -193,27 +193,6 @@ fn the_pause_menu_jams_one_unit_a_move_and_nothing_on_open_confirm_or_the_pointe
     key(&mut harness, KeyCode::Escape);
     assert!(!harness.game().pause.is_active());
     assert_eq!(jams(&harness), 1, "and cancel nothing");
-}
-
-#[test]
-fn a_beat_ripples_the_grills_while_the_match_runs_and_never_under_the_pause_menu() {
-    let mut harness = in_a_match(&repository_assets());
-    let pulsed = |harness: &GameHarness<PongGame>| harness.game().music.game.pulsed();
-    let before = pulsed(&harness);
-    for _ in 0..3 {
-        std::thread::sleep(Duration::from_millis(550));
-        harness.step(FRAME, &[]);
-    }
-    assert!(pulsed(&harness) > before, "a beat every 468.75 ms at 128 BPM");
-
-    key(&mut harness, KeyCode::Escape);
-    let paused_at = pulsed(&harness);
-    for _ in 0..3 {
-        std::thread::sleep(Duration::from_millis(550));
-        harness.step(FRAME, &[]);
-    }
-    assert!(harness.game().pause.is_active());
-    assert_eq!(pulsed(&harness), paused_at, "the frozen grid would discard the impulse");
 }
 
 /// A one-bar song beside the repository's assets, its sidecar on Tong's own bank and with

@@ -13,6 +13,15 @@ impl PongGame {
         }
     }
 
+    /// Start the chosen mode, first asking whoever has no code or color yet. A party asks nobody.
+    pub(crate) fn start_when_players_are_ready(&mut self, ctx: &mut GameContext) {
+        let humans = self.human_seats();
+        let is_party = self.settings.mode == GameMode::Arena;
+        if is_party || self.wardrobe.as_mut().is_none_or(|players| players.ready_to_play(ctx, humans)) {
+            self.start_match(ctx);
+        }
+    }
+
     pub(crate) fn update_players(&mut self, ctx: &mut GameContext) -> bool {
         let humans = self.human_seats();
         let Some(players) = &mut self.wardrobe else {
@@ -20,6 +29,9 @@ impl PongGame {
         };
         let update = players.update(ctx, humans);
         self.dress_tongs(ctx);
+        if update.begin {
+            self.start_match(ctx);
+        }
         update.consumed
     }
 }

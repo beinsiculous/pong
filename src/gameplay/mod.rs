@@ -31,12 +31,6 @@ pub(crate) fn entity_y(world: &World, entity: EntityId) -> f32 {
     world.get::<Transform2D>(entity).map(|t| t.position.y).unwrap_or(0.0)
 }
 
-/// Push a radial shockwave into the court's backdrop grid (paddle hits, goals). The
-/// engine applies it to every backdrop on its next running frame.
-pub(crate) fn ripple_grid(world: &mut World, position: Vec2, strength: f32, radius: f32) {
-    ripple(world, GridImpulse::Radial { position, strength, radius, attractive: false });
-}
-
 impl PongGame {
     pub(crate) fn update_gameplay(&mut self, ctx: &mut GameContext) {
         if self.balls.primary.is_none()
@@ -54,12 +48,6 @@ impl PongGame {
 
         if matches!(self.state, GameState::Serving | GameState::Playing) && self.pause_holds(ctx) {
             return;
-        }
-
-        if matches!(self.state, GameState::Serving | GameState::Playing) {
-            let grills = [Side::Left, Side::Right]
-                .map(|side| self.playfield.grill(side).and_then(|grill| entity_position(ctx.world, grill)));
-            self.music.pulse(ctx, grills);
         }
 
         self.handle_gameplay_input(ctx);
@@ -123,17 +111,28 @@ impl PongGame {
         }
         self.music.follow_pause(ctx, self.pause.is_active() && !self.pause.settings_open());
         if self.pause.is_active() {
-            // The frozen scene stays visible under the pause overlay: the engine
-            // holds the backdrop grid still with the rest of the world (it steps on
-            // the time-scaled delta), so only the collider overlay is still ours.
+            for side in [Side::Left, Side::Right] {
+                let control = self.tongs.get_mut(side);
+                control.stick_reengage = false;
+                control.button_reengage = false;
+                control.pending_flick_throw = None;
+            }
+            if let Some(playing) = &mut self.arena.playing {
+                for state in &mut playing.jaw_state {
+                    state.stick_reengage = false;
+                    state.button_reengage = false;
+                    state.pending_flick_throw = None;
+                }
+            }
+            // The frozen scene stays visible under the pause overlay, and
+            // so do the collider outlines.
             self.emit_collider_overlay(ctx);
         }
         self.pause.is_active()
     }
 
-    /// Outline every collider in bright magenta while F1 is on. The backdrop grid is
-    /// the engine's to draw now, so the collider overlay is the only line-buffer work
-    /// the game still owns — and it draws last, over the grid and the art.
+    /// Outline every collider in bright magenta while F1 is on: the only line-buffer
+    /// work the game owns, drawn last, over the art.
     pub(crate) fn emit_collider_overlay(&self, ctx: &mut GameContext) {
         if self.debug_colliders {
             debug::draw_colliders(

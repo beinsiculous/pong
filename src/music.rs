@@ -6,20 +6,18 @@
 //! `refrain` part on the metallic contact synth (the tong's own source), a goal the next unit of the same
 //! part on the low goal synth (the game's source, so it plays whole whatever the ball does next),
 //! and a move in the pause menu the next unit of the `jam` counter-line (the menu's). The
-//! actual tong displacement starts or reverses the independent quiet `movement` line. The
-//! backdrop grid ripples under each grill on the song's bars and beats.
+//! actual tong displacement starts or reverses the independent quiet `movement` line.
 //!
 //! The rules every game's song shares — the request, the match start's identity rule, the
-//! jam's latch, the beat, the telemetry — are the engine's `GameMusic`; what is here is
-//! Tong's: its moments, its counts and where its pulse lands.
+//! jam's latch, the telemetry — are the engine's `GameMusic`; what is here is
+//! Tong's: its moments and its counts.
 
 use engine_core::prelude::*;
 
 use crate::constants::*;
-use crate::gameplay::ripple_grid;
 
 /// What the game itself sent, beside the conductor's counters: what a listener's ear is
-/// checked against. The jam and the pulse are counted by `GameMusic`.
+/// checked against. The jam is counted by `GameMusic`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct MusicCounts {
     pub(crate) hits: u64,
@@ -137,28 +135,14 @@ impl Music {
         }
     }
 
-    /// A running gameplay frame: on a bar line the full hit ripple under each grill, on
-    /// another beat a quarter of it. Never under the pause menu, whose frozen grid discards
-    /// what it is given.
-    pub(crate) fn pulse(&mut self, ctx: &mut GameContext, grills: [Option<Vec2>; 2]) {
-        let strength = match self.game.beat_pulse(ctx) {
-            Some(BeatPulse::Bar) => HIT_RIPPLE_STRENGTH,
-            Some(BeatPulse::Beat) => HIT_RIPPLE_STRENGTH * BEAT_PULSE_FRACTION,
-            None => return,
-        };
-        for grill in grills.into_iter().flatten() {
-            ripple_grid(ctx.world, grill, strength, HIT_RIPPLE_RADIUS);
-        }
-    }
-
     /// Every frame, whatever the state: the engine's frame ring, telemetry and refusal
     /// lines, the telemetry ending in Tong's counts.
     pub(crate) fn update(&mut self, ctx: &mut GameContext) {
         #[cfg(test)]
         self.triggered.clear();
-        let (counts, jam_units, pulsed) = (self.counts, self.game.jam_units(), self.game.pulsed());
+        let (counts, jam_units) = (self.counts, self.game.jam_units());
         self.game.update(ctx, || {
-            format!("hits={} goals={} moves={} jam_units={jam_units} pulsed={pulsed}", counts.hits, counts.goals, counts.moves)
+            format!("hits={} goals={} moves={} jam_units={jam_units}", counts.hits, counts.goals, counts.moves)
         });
     }
 

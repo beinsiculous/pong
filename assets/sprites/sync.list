@@ -10,21 +10,17 @@
 # check_no_ai_assets.sh gate must still find them until Jesse's cleanup pass
 # turns them into hand-cleaned masters in deion_assets/sidescroller/.
 #
-# deion_assets 4c43d1fd2b2d4648a401a4cff19bdfe93c6fcf24
+# deion_assets e2c745eb0233bffff97c1f0629ea9283994499e1
 ai/sidescroller/tong_candy_3d/ai_tong_candy_3d.png
-ai/sidescroller/tong_candy_mustard_3d/ai_tong_candy_mustard_3d.png
-ai/sidescroller/tong_candy_berry_3d/ai_tong_candy_berry_3d.png
-ai/sidescroller/tong_candy_bandana_3d/ai_tong_candy_bandana_3d.png
-ai/sidescroller/tong_candy_key_3d/ai_tong_candy_key_3d.png
-ai/sidescroller/tong_candy_bell_3d/ai_tong_candy_bell_3d.png
-ai/sidescroller/tong_candy_sweatbands_3d/ai_tong_candy_sweatbands_3d.png
 ai/sidescroller/tong_ice_3d/ai_tong_ice_3d.png
-ai/sidescroller/tong_ice_mustard_3d/ai_tong_ice_mustard_3d.png
-ai/sidescroller/tong_ice_berry_3d/ai_tong_ice_berry_3d.png
-ai/sidescroller/tong_ice_bandana_3d/ai_tong_ice_bandana_3d.png
-ai/sidescroller/tong_ice_key_3d/ai_tong_ice_key_3d.png
-ai/sidescroller/tong_ice_bell_3d/ai_tong_ice_bell_3d.png
-ai/sidescroller/tong_ice_sweatbands_3d/ai_tong_ice_sweatbands_3d.png
+ai/sidescroller/tong_mustard_3d/ai_tong_mustard_3d.png
+ai/sidescroller/tong_berry_3d/ai_tong_berry_3d.png
+ai/sidescroller/tong_key_3d/ai_tong_key_3d.png
+ai/sidescroller/tong_bell_3d/ai_tong_bell_3d.png
+ai/sidescroller/tong_bandana_candy_3d/ai_tong_bandana_candy_3d.png
+ai/sidescroller/tong_bandana_ice_3d/ai_tong_bandana_ice_3d.png
+ai/sidescroller/tong_sweatbands_candy_3d/ai_tong_sweatbands_candy_3d.png
+ai/sidescroller/tong_sweatbands_ice_3d/ai_tong_sweatbands_ice_3d.png
 ai/sidescroller/tong_patty_3d/ai_tong_patty_3d.png
 ai/sidescroller/tong_patty_bare_3d/ai_tong_patty_bare_3d.png
 ai/sidescroller/tong_burger/ai_tong_burger.aseprite

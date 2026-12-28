@@ -16,24 +16,34 @@ The game depends on the `insiculous_2d` engine by relative path (`../../insiculo
 
 ## Local players
 
-`grips.rs` holds the catalog: two grips (candy, ice), each bare or with one of six pieces of gear,
-fourteen sheets with one layout. The `Wardrobe` deals in sheet **paths**, because one sheet is
-20 MB of texture. `GripSheets` holds the candy tong always (he is the required sheet every other
-look falls back on), the two looks being worn, and the one the open menu shows; `dress_tongs`
-loads and unloads by that list each frame. A look the menu asks for loads a frame later, and
-the one before it stands in. One that fails is not tried again. `load_for_roster` offers only the looks whose sidecar matches the
-candy tong's. Changing a look sets the paddle's texture and nothing else, so a held patty and
-the clip carry on. `player_labels.rs` marks each moving tong and draws its score portrait.
+`grips.rs` holds the catalog: two grips (candy, ice), each bare or with one of six pieces of gear.
+**Gear is laid over him from its own sheet**, the engine's `WornSprite`, so there are two sheets of
+tongs and eight small ones of gear: the bows, the key and the bell fit either tong, and the bandana and
+sweatbands come in both colors. A tong's sheet is 20 MB of texture and a gear sheet 2 to 4. The
+`Wardrobe` deals in `Look`s, a tong's path and his `Gear`. `GripSheets` holds the candy tong always (he
+is the required sheet every other falls back on) and the sheets of the two looks being worn and the one
+the open menu shows; `dress_tongs` loads and unloads by that list each frame. A look the menu asks for
+loads a frame later, and the one before it stands in. A sheet that fails is not tried again.
+`load_for_roster` offers only the looks whose sheets hold the candy tong's frames. Changing a look sets
+the paddle's texture and his `WornSprite` and nothing else, so a held patty and the clip carry on.
+Every tong is drawn at `TONG_DEPTH`, over the patty he grips.
+`lay_gear` places the gear for the heading he is drawn at, and so runs when he is dressed and after
+every turn. The gear's cell size and its distance from his middle are the bake's: `Gear` here and
+`sculpt_tong.py` in deion_assets state both, and a test finds gear that has come away from him.
+`player_labels.rs` marks each moving tong and draws its score portrait.
 Gear hangs outside the bottom curve or round the arms, never over the eyes, so there are no hats.
 
-The title menu allows changes to both seats. Pause allows outfit changes for
-active local players. Run the engine wardrobe update before handling game
-input and keep the pause clock stopped while editing. Names come from
-`Wardrobe::label`, which hides them while a Party Room shares the screen.
-Keep seat numbers visible even when names are hidden. The editor uses a
-temporary roster. Browser profiles live in `beinsiculous.games.tong.players`
-and native profiles in `tong.players.json`. The match score resets each game.
-Achievements stay in the shared device slot.
+The engine's creator (`players_menu::Wardrobe`, `with_codes`) asks for letters, a color, a look
+and gear before a profile's first match: `start_when_players_are_ready` stands between the menu and
+the match, and `update.begin` starts it once everybody is ready. Pause changes the looks of local
+players in the current mode, and a new code waits for the next match (`begin_match`). The engine
+filters out remote seats. Run the wardrobe update before handling game input and keep the pause
+clock stopped while editing. Call a player by `ctx.identities.label` and `.color`, never by a seat
+number. `Wardrobe::label` is the longer name beside it, hidden while a Party Room shares the
+screen. The editor uses a temporary roster. On the site players live on the site's profile, and
+those saved before that in `beinsiculous.games.tong.players` are only read. A native build keeps
+`tong.players.json`. `list_wardrobe` lists the same looks for the site's player page. Scores and
+achievements stay in the existing device slots.
 
 ## Architecture
 
@@ -55,9 +65,9 @@ This is a single-crate game (`insiculous_pong`) built on the in-house `insiculou
 
 **All tuning lives in `src/constants.rs`** (sizes, speeds, colours, the sheets block, power-up timing) and all entity creation lives in `src/spawning.rs`, spawned from those constants. Values tuned live in the editor inspector must be copied back into constants.rs to persist.
 
-**Chaos modes** (Normal / Insane / Ridiculous / Insiculous) are an engine-provided `ChaosMode` enum. Insane doubles a per-ball speed multiplier (`ball_speed_mult: HashMap<EntityId, f32>`) on each paddle hit; Ridiculous starts with a second ball in `extra_balls`; Insiculous is both. `chaos_theme.rs` (engine) maps each mode to a color theme: its grid colour reaches the backdrop grid at match start (`start_game` — the mode is picked after `init()`), its `particle_count_mult` and accent colour reach the particle bursts every frame, and **nothing tints the art** — the sprites are the sheets' own colours.
+**Chaos modes** (Normal / Insane / Ridiculous / Insiculous) are an engine-provided `ChaosMode` enum. Insane doubles a per-ball speed multiplier (`ball_speed_mult: HashMap<EntityId, f32>`) on each paddle hit; Ridiculous starts with a second ball in `extra_balls`; Insiculous is both. `chaos_theme.rs` (engine) maps each mode to a color theme: its `particle_count_mult` and accent colour reach the particle bursts every frame, and **nothing tints the art** — the sprites are the sheets' own colours.
 
-**Visuals:** the art is the Deion sheets, drawn 1× and snapped. Every art sprite is white with emissive 0, so the neon build's bloom is gone with it. What is left of the Geometry-Wars look is the **backdrop grid**: `init()` spawns one entity carrying the engine's `GridBackdrop` (over-sprites, the theme's grid colour at a low alpha — D5), the engine simulates and draws it, and gameplay queues impulses into it through `ripple_grid`. The only line-buffer work the game still pushes itself is `gameplay/mod.rs`'s collider overlay, for F1.
+**Visuals:** the art is the Deion sheets, drawn 1× and snapped. Every art sprite is white with emissive 0, so the neon build's bloom is gone with it. The only line-buffer work the game pushes itself is `gameplay/mod.rs`'s collider overlay, for F1.
 
 **Paths:** assets and saves resolve through `game_root()` in main.rs (exe directory if it contains `assets/`, else `CARGO_MANIFEST_DIR`), so `cargo run` works from any cwd. Achievements persist to `saves/pong_achievements.json`; achievement definitions and unlock logic live in `achievements.rs` and register with the engine's achievement system in `register_achievements()`, which the engine calls before the window opens; `cargo run -- --achievements-manifest <path>` exports the list.
 
@@ -192,17 +202,17 @@ the former `beinsiculous.games.pong.*` keys read at boot.
 `src/arena/` is a mode of its own: `sim.rs` is the whole match with no engine in it (tongs, patties, grills, points, the CPU), `view.rs` the picture, `mod.rs` the room, the input and the cues. It shares the pause gate, the tong and grill art, `drive_tong` and `knock.rs` with the two-player game and nothing else: no physics, power-ups or achievements. `Format` says who plays whom: free-for-all gives every seat the grill facing it, and teams (P1 and P3 against P2 and P4) share the left and right ones. A grill pays its owner whoever puts the patty there, as in the two-player game.
 
 - **Who holds a seat comes from the engine's `PartySeats`**, never from who is pressing something: a guest with still thumbs sends nothing. An empty seat is the CPU's, with the points it has.
-- **The arena wears no outfits.** Its four tongs are the bare candy and ice looks, and its pause menu has no Players row: a grip belongs to one of two players, and here color and number tell four apart.
+- **The arena wears no outfits.** Its four tongs are the bare candy and ice looks, and its pause menu has no Profile row: a grip belongs to one of two players, and here color and number tell four apart.
 - **Each part of a step finishes for all four seats before the next begins**, and ties are settled by a roll, never by seat number. The test that plays hundreds of computer matches holds every seat and team to a fair share of wins; two past biases came from hashing a counter for dice and from guard spots worked out from the seat number.
 - **Only the host's machine moves the format screen, the lobby and the result screen** (`MenuInput::read_local`). The classic modes and the title hear the first two seats (`CLASSIC_SEATS`).
 
 ## Music (Countertop Circuit, 2026-11)
 
 Tong plays the original *Countertop Circuit* through the engine's conductor (`training.md` §
-Conductor Pattern in the engine). Tong's part is `src/music.rs` — its moments, its counts and
-its pulse — standing on the engine's `GameMusic` (`engine_core::game_music`), which carries the
-rules every game's song shares: the request, the match start's identity rule, the jam's latch,
-the beat and the telemetry. The constants are in `src/constants.rs`, the tests in
+Conductor Pattern in the engine). Tong's part is `src/music.rs` — its moments and its
+counts — standing on the engine's `GameMusic` (`engine_core::game_music`), which carries the
+rules every game's song shares: the request, the match start's identity rule, the jam's latch
+and the telemetry. The constants are in `src/constants.rs`, the tests in
 `src/music_tests.rs`.
 
 - **The song** is `assets/ai/music/ai_tong.mid` and its engine-saved sidecar: 32 bars
@@ -244,15 +254,12 @@ the beat and the telemetry. The constants are in `src/constants.rs`, the tests i
   again on its first frame — the first match start then finds it in the slot and seeks it to the
   top (the own-song branch above); with a song open in the Conductor panel, that song is the
   session's music and a match leaves it alone. Stop ends it.
-- **The pulse**: on each bar line the backdrop grid takes the full hit ripple under each grill,
-  on any other beat a quarter of it, while Serving or Playing and never under the pause menu
-  (the frozen grid discards impulses).
 - **No recorded fallback.** A song that cannot play is logged once at `error` ("tong: the
   song could not play: …"), every trigger is refused and counted, and Tong is as silent as it was
   before it had music; each match start asks again (later failures at `debug`).
 - **Telemetry**: every five seconds a `conductor=on …` line (the engine's
   `SongSnapshot::log_line`, the window's maxima taken, then the frame p95 and mean and the
-  game's `hits`, `goals`, `moves`, `jam_units`, `pulsed`, `refused`), at `info` when asked —
+  game's `hits`, `goals`, `moves`, `jam_units`, `refused`), at `info` when asked —
   `?telemetry=1` on the web page, `TONG_TELEMETRY=1` natively — and at `debug` otherwise.
   `init` ends with `tong: init complete`, the line the boot measurement stops on.
 - **The bank** is `assets/soundfonts/ai_tong.sf2`, original finite MIDI Evil samples,
@@ -261,7 +268,7 @@ the beat and the telemetry. The constants are in `src/constants.rs`, the tests i
   regeneration; runtime uses the committed closure. `music-source/README.md` documents
   rebuilding and installation through the engine's save API.
 
-- `dev` of the site serves the playable game at `/games/tong/v19/`; the next build is v20. The
+- The build with the player creator and the twin sticks is `/games/tong/v23/`; the next is v24. The
   next editor build uses `/playground/pong/v12/`. Studio keeps
   the published editor and its original assets together until a separate
   editor rollout. Keep the previous playable version for rollback. The checks in

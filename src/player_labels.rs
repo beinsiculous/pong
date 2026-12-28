@@ -1,7 +1,6 @@
-//! Keep the grip, player number and saved name legible on a shared counter.
-use crate::constants::{BALL_RADIUS, GRIP_REACH, TONG_CELL, WIN_W};
+//! Keep the grip, and each player's letters and name, legible on a shared counter.
+use crate::constants::{BALL_RADIUS, GRIP_REACH, WIN_W};
 use crate::gameplay::entity_position;
-use crate::heading::Heading;
 use crate::types::*;
 use engine_core::{players_menu::markers, prelude::*};
 
@@ -68,10 +67,8 @@ impl PongGame {
             entity_position(ctx.world, self.playfield.paddle(side)?)
         });
         let camera = ctx.game_ui_camera();
-        markers::draw(
-            ctx.ui,
-            plates(view, &camera, positions, self.state == GameState::Serving),
-        );
+        let plates = plates(view, &camera, positions, self.state == GameState::Serving);
+        markers::draw_seats(ctx.ui, plates, ctx.identities);
         let width = ((view.width.min(WIN_W) - score_plate_width) * 0.5 - 12.).min(292.);
         if width < 100. {
             return;
@@ -84,26 +81,9 @@ impl PongGame {
             let shift = if index == 0 { -half_score - width } else { half_score };
             let badge = Rect::new(view.center().x + shift, view.y + 4., width, 30.);
             ctx.ui.rect_rounded(badge, panel, 8.);
-            let sheet = self.sheets.grips.sheet(players.equipped(index));
-            // Lying down with his tips toward the court.
-            let clip = Heading::nearest(std::f32::consts::FRAC_PI_2).clip_name(TONG_OPEN);
-            let frame = sheet
-                .clips
-                .iter()
-                .find(|(key, _)| key == &clip)
-                .and_then(|(_, clip)| clip.frame_indices.first())
-                .copied()
-                .unwrap_or(0);
-            let portrait = if index == 0 {
-                badge.x + 3.
-            } else {
-                badge.right() - 51.
-            };
-            let [left, top, width, height] = sheet.grid.uv_rect(frame);
-            // From the gear on his tail to his tips he fills 96 by 56 of the cell, drawn here at half.
-            let (width, top, height) = (width * 96. / TONG_CELL.x, top + height * 0.25, height * 0.5);
-            let region = if index == 0 { [left, top, width, height] } else { [left + width, top, -width, height] };
-            ctx.ui.image_region(Rect::new(portrait, badge.y + 1., 48., 28.), sheet.texture.id, Color::WHITE, region);
+            // From the gear on his tail to his tips he fills 48 by 28 of the 56 his cell takes; its rim is empty.
+            let portrait = if index == 0 { badge.x + 3. } else { badge.right() - 59. };
+            self.sheets.grips.portrait(ctx.ui, Rect::new(portrait, badge.y - 13., 56., 56.), *players.equipped(index), index == 1);
             let room = Rect::new(
                 if index == 0 {
                     badge.x + 54.

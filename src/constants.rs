@@ -147,6 +147,8 @@ pub(crate) const GRILL_X: f32 = COURT_HALF_W - GRILL_CELL.x / 2.0;
 pub(crate) const COURT_TILE_DEPTH: f32 = -2.0;
 pub(crate) const WALL_DEPTH: f32 = -1.0;
 pub(crate) const GRILL_DEPTH: f32 = -0.5;
+/// Over the patty he grips, whichever tong he is and whatever he wears.
+pub(crate) const TONG_DEPTH: f32 = 0.5;
 
 /// The court floor's tile, which also sets how many cells cover the window — the
 /// counts are `ceil(WIN / COURT_TILE_PX)` each way, computed where the map is built.
@@ -155,17 +157,7 @@ pub(crate) const COURT_TILE_PX: f32 = 64.0;
 /// The scored patty burns at its last position for this many seconds.
 pub(crate) const GOAL_FIRE_LIFETIME: f32 = 1.5;
 
-/// The backdrop grid's alpha, well under the preset's resting value: the lattice
-/// reads over the court art without veiling it (D5).
-pub(crate) const BACKDROP_ALPHA: f32 = 0.25;
-
 pub(crate) const WIN_SCORE: u32 = 7;
-
-/// The paddle-hit ripple in the backdrop grid; the beat pulse is a share of it.
-pub(crate) const HIT_RIPPLE_STRENGTH: f32 = 240.0;
-pub(crate) const HIT_RIPPLE_RADIUS: f32 = 80.0;
-/// A beat that is not a bar line ripples the grills at this share of a hit.
-pub(crate) const BEAT_PULSE_FRACTION: f32 = 0.25;
 
 /// Countertop Circuit stays under ai/music with its original-composition provenance.
 pub(crate) const SONG_PATH: &str = "ai/music/ai_tong.mid";

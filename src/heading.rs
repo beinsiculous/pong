@@ -35,6 +35,12 @@ impl Heading {
         format!("{clip}_{:02}", self.baked)
     }
 
+    /// The way his tips point in the baked picture, before any mirroring.
+    pub(crate) fn baked_aim(self) -> Vec2 {
+        let turn = self.baked as f32 / HEADINGS as f32 * TAU;
+        Vec2::new(turn.sin(), turn.cos())
+    }
+
     /// The tong's five clips at this heading, under the plain names his clip machine plays.
     pub(crate) fn clips(self, sheet: &SpriteSheet) -> Vec<(String, AnimationClip)> {
         TONG_CLIPS
@@ -67,6 +73,11 @@ impl DrawnTurn {
         Self { angle: angle_of(aim) }
     }
 
+    /// The heading he is drawn at.
+    pub(crate) fn heading(self) -> Heading {
+        Heading::nearest(self.angle)
+    }
+
     /// Swing toward `aim` the short way round.
     pub(crate) fn swing(&mut self, aim: Vec2, seconds: f32) {
         let left = (angle_of(aim) - self.angle + PI).rem_euclid(TAU) - PI;
@@ -77,7 +88,7 @@ impl DrawnTurn {
     /// Draw `tong` at this turn, upright whichever way his body lies. Every heading holds the
     /// same frames, so changing it mid-clip carries on from the frame he was on.
     pub(crate) fn draw(self, world: &mut World, tong: EntityId, sheet: &SpriteSheet) {
-        let heading = Heading::nearest(self.angle);
+        let heading = self.heading();
         let body = world.get::<Transform2D>(tong).map_or(0.0, |transform| transform.rotation);
         if let Some(sprite) = world.get_mut::<Sprite>(tong) {
             sprite.rotation = -body;

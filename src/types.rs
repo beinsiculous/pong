@@ -43,6 +43,19 @@ pub(crate) struct TongControl {
     pub(crate) protection: f32,
     pub(crate) closed: bool,
     pub(crate) blocked: bool,
+    /// True when the jaws are currently held closed by the right aim stick rather than Grip.
+    pub(crate) stick_closed: bool,
+    /// Set when an intra-frame release threw while a fresh aim-stick hold was already active,
+    /// so the next frame closes and re-engages cleanly.
+    pub(crate) stick_reengage: bool,
+    /// Aim captured when `stick_reengage` was deferred so the next step keeps that direction.
+    pub(crate) reengage_aim: Option<Vec2>,
+    /// Set when Toggle mode sees a Grip press strictly after an intra-frame stick-release throw,
+    /// so the press toggles jaws shut on the next frame instead of being dropped.
+    pub(crate) button_reengage: bool,
+    /// Aim saved when a single-frame flick closes open jaws so the next frame throws along that
+    /// aim even if a new stick hold begins before the frame runs.
+    pub(crate) pending_flick_throw: Option<Vec2>,
     /// Seconds left after a knock in which the jaws cannot close.
     pub(crate) stunned: f32,
     /// How it slides meanwhile, whatever its player steers.
@@ -63,6 +76,11 @@ impl TongControl {
             protection: 0.0,
             closed: false,
             blocked: false,
+            stick_closed: false,
+            stick_reengage: false,
+            reengage_aim: None,
+            button_reengage: false,
+            pending_flick_throw: None,
             stunned: 0.0,
             recoil: Vec2::ZERO,
             hesitation: 0.0,
@@ -212,8 +230,6 @@ pub(crate) struct Playfield {
     /// The strips that draw each wall. The walls' colliders are separate entities with
     /// no sprite, so nothing needs their handles.
     pub(crate) wall_strips: Vec<EntityId>,
-    /// The engine-simulated spring grid drawn over the court (D5).
-    pub(crate) backdrop: Option<EntityId>,
     pub(crate) left_paddle: Option<EntityId>,
     pub(crate) right_paddle: Option<EntityId>,
     pub(crate) dancers: Vec<EntityId>,
@@ -418,7 +434,7 @@ pub struct PongGame {
     /// Engine pause menu (Esc/Start toggles during a match), with the Settings menu in it.
     pub(crate) pause: PauseMenu,
     pub(crate) player_font: engine_core::players_menu::names::PlayerFont,
-    pub(crate) wardrobe: Option<engine_core::players_menu::Wardrobe<&'static str>>,
+    pub(crate) wardrobe: Option<engine_core::players_menu::Wardrobe<crate::grips::Look>>,
     /// The same Settings menu, opened from the title screen.
     pub(crate) settings_menu: SettingsMenu,
     /// The title screen's art, loaded in `init`; `None` when it did not load, and the
@@ -427,7 +443,7 @@ pub struct PongGame {
     /// Scroll offset (px) of the achievements page — its content is taller
     /// than the window; W/S move it.
     pub(crate) achievements_scroll: f32,
-    /// The song, its triggers, its pulse and its telemetry.
+    /// The song, its triggers and its telemetry.
     pub(crate) music: crate::music::Music,
     /// Who is in the four-player arena, and its match while one is on.
     pub(crate) arena: crate::arena::ArenaMode,
@@ -456,7 +472,7 @@ impl Default for PongGame {
             frame_count: 0,
             transient_visuals: Vec::new(),
             debug_colliders: false,
-            pause: PauseMenu::with_settings(crate::menu::settings_descriptor()).with_players(),
+            pause: PauseMenu::with_settings(crate::menu::settings_descriptor()).with_profile(),
             wardrobe: None,
             player_font: Default::default(),
             settings_menu: SettingsMenu::new(crate::menu::settings_descriptor()),
