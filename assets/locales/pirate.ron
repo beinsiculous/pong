@@ -125,6 +125,7 @@ LocaleFile(
         "touch.back": "Tap to sail back",
         "touch.menu_back": "Menu turns tail",
         "touch.pads": "Port pad moves   /   starboard pad aims",
+        "touch.sticks": "Port tiller steers   /   starboard tiller aims & snaps",
         "touch.serve": "Move to sail",
 
         // The four-player arena
@@ -242,6 +243,11 @@ LocaleFile(
         "settings.jaws": "Jaws",
         "settings.jaws.hold": "Hold",
         "settings.jaws.toggle": "Toggle",
+
+        // Which on-screen controls appear on touch screens
+        "settings.touch_controls": "Thumb Gear",
+        "settings.touch_controls.sticks": "Twin Tillers",
+        "settings.touch_controls.dpads": "Cross Pads",
 
         // Achievements page
         "ach.window": "TROPHIES O' PLUNDER",

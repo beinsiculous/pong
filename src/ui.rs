@@ -422,7 +422,12 @@ impl PongGame {
                 } else {
                     "help.hold"
                 };
-                let mut lines = vec!["serve.prompt", ctx.touch.wording("help.p1", "touch.pads")];
+                let controls_line = match ctx.touch.style() {
+                    Some(TouchStyle::Sticks) => "touch.sticks",
+                    Some(TouchStyle::Dpads) => "touch.pads",
+                    None => "help.p1",
+                };
+                let mut lines = vec!["serve.prompt", controls_line];
                 if self.settings.mode == GameMode::TwoPlayer {
                     lines.push("help.p2");
                 }

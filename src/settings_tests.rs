@@ -410,4 +410,29 @@ fn the_score_keeps_its_plain_digits_in_every_language() {
     assert_ne!(harness.font_of("Haul the patty to yer rival's grill!").expect("the help"), english, "Pirate has a font of its own");
 }
 
+#[test]
+fn touch_controls_preference_persists_across_restart_and_shows_in_settings() {
+    let directory = scratch("touch_controls");
+    {
+        let mut harness = booted(with_settings_saved_in(config(), &directory));
+        open_from_title(&mut harness);
+        harness.tap(KeyCode::Tab);
+        harness.tap(KeyCode::Tab);
+        harness.tap(KeyCode::Tab);
+        assert!(harness.draws_text("Touch Controls"));
+        assert!(harness.draws_text("< Twin Sticks >"));
+        harness.context(|_, ctx| {
+            ctx.settings.set_custom_value("touch_controls", GameSettingValue::Text("dpads".to_string()));
+        });
+        harness.step(FRAME, &[]);
+    }
+
+    let mut restarted = booted(with_settings_saved_in(config(), &directory));
+    restarted.use_phone(engine_core::test_support::PhoneScreen::Portrait);
+    restarted.step(FRAME, &[]);
+    assert_eq!(restarted.touch_style(), Some(TouchStyle::Dpads));
+    assert!(!restarted.has_touch_sticks());
+    std::fs::remove_dir_all(&directory).ok();
+}
+
 mod wardrobe;

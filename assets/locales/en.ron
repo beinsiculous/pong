@@ -123,6 +123,7 @@ LocaleFile(
         "touch.back": "Tap to go back",
         "touch.menu_back": "Menu goes back",
         "touch.pads": "Left pad moves   /   right pad aims",
+        "touch.sticks": "Left stick moves   /   right stick aims & grips",
         "touch.serve": "Move to start",
 
         // The four-player arena
@@ -240,6 +241,11 @@ LocaleFile(
         "settings.jaws": "Jaws",
         "settings.jaws.hold": "Hold",
         "settings.jaws.toggle": "Toggle",
+
+        // Which on-screen controls appear on touch screens
+        "settings.touch_controls": "Touch Controls",
+        "settings.touch_controls.sticks": "Twin Sticks",
+        "settings.touch_controls.dpads": "D-Pads",
 
         // Achievements page
         "ach.window": "ACHIEVEMENTS",

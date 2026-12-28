@@ -7,7 +7,7 @@ use super::sim::*;
 use crate::menu::{title_index, TitleItem};
 use crate::types::*;
 
-const FRAME: f32 = 1.0 / 60.0;
+pub(super) const FRAME: f32 = 1.0 / 60.0;
 
 fn guests(seats: &[u8]) -> InputEvent {
     InputEvent::RemoteSeatsChanged { seat_mask: seats.iter().map(|seat| 1 << seat).sum() }
@@ -39,14 +39,14 @@ fn lobby_for(format: Format, seats: &[u8]) -> GameHarness<PongGame> {
     harness
 }
 
-fn in_a_match(seats: &[u8]) -> GameHarness<PongGame> {
+pub(super) fn in_a_match(seats: &[u8]) -> GameHarness<PongGame> {
     let mut harness = lobby(seats);
     harness.tap(KeyCode::Enter);
     assert_eq!(harness.game().state, GameState::Arena);
     harness
 }
 
-fn rules(harness: &mut GameHarness<PongGame>) -> &mut Arena {
+pub(super) fn rules(harness: &mut GameHarness<PongGame>) -> &mut Arena {
     &mut harness.game_mut().arena.playing.as_mut().expect("a match is on").rules
 }
 
@@ -74,7 +74,7 @@ fn every_seat_of_a_full_room_moves_its_own_tong_and_no_other() {
 }
 
 /// Hand `seat` the patty in the middle, with everyone else out of its way.
-fn hand_patty(harness: &mut GameHarness<PongGame>, seat: usize) {
+pub(super) fn hand_patty(harness: &mut GameHarness<PongGame>, seat: usize) {
     let rules = rules(harness);
     for (other, tong) in rules.tongs.iter_mut().enumerate() {
         tong.position = if other == seat { Vec2::ZERO } else { Vec2::new(-200.0, 60.0 * other as f32 - 200.0) };
