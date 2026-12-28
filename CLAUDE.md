@@ -265,7 +265,7 @@ and the telemetry. The constants are in `src/constants.rs`, the tests in
   regeneration; runtime uses the committed closure. `music-source/README.md` documents
   rebuilding and installation through the engine's save API.
 
-- `dev` of the site serves the playable game at `/games/tong/v19/`; the next build is v20. The
+- `dev` of the site serves the playable game at `/games/tong/v21/`; the next build is v22. The
   next editor build uses `/playground/pong/v12/`. Studio keeps
   the published editor and its original assets together until a separate
   editor rollout. Keep the previous playable version for rollback. The checks in
