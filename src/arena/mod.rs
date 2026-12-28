@@ -54,8 +54,10 @@ pub(crate) struct ArenaMatch {
     cast: ArenaCast,
     pub(crate) jaw_state: [SeatJawState; SEAT_COUNT],
     seconds_since_result: f32,
-    /// Whether nobody who won was a person, as the match ended: seats change hands afterwards.
-    cpu_won: bool,
+    /// What everyone was called when the match ended.
+    result: Option<PartyResult>,
+    /// Which tongs the computer had as the match ended: seats change hands afterwards.
+    computers: [bool; SEAT_COUNT],
 }
 
 impl Default for ArenaMode {
@@ -81,35 +83,37 @@ fn player(seat: usize) -> PlayerId {
     PlayerId(seat as u8)
 }
 
-fn seat_color_vec(seat: usize) -> Vec4 {
-    let color = seat_color(player(seat));
+fn seat_color_vec(identities: &SeatIdentities, seat: usize) -> Vec4 {
+    let color = identities.color(player(seat)).color();
     Vec4::new(color.r, color.g, color.b, 1.0)
 }
 
 /// What a phone is told about its place: its tong, and the side it plays for.
-fn role_cue(guest: PlayerId, format: Format) -> RoomCue {
+fn role_cue(identities: &SeatIdentities, guest: PlayerId, format: Format) -> RoomCue {
     let tong = TONG_NAMES[guest.index()];
     match format {
-        Format::FreeForAll => seat_cue(guest, tong),
-        Format::Teams => seat_cue(guest, &format!("{tong}, Team {}", team(guest.index()) + 1)),
+        Format::FreeForAll => identities.room_cue(guest, tong),
+        Format::Teams => identities.room_cue(guest, &format!("{tong}, Team {}", team(guest.index()) + 1)),
     }
 }
 
 /// What a phone is told when the match is over. A pair has won together, not shared a win.
-fn ending_cue(guest: PlayerId, format: Format, winners: &[usize]) -> RoomCue {
+fn ending_cue(identities: &SeatIdentities, guest: PlayerId, format: Format, winners: &[usize], result: &PartyResult) -> RoomCue {
     if format == Format::Teams {
         let won = winners.contains(&guest.index());
         let team = winners.first().map_or(0, |&seat| team(seat)) + 1;
-        return seat_cue(guest, &if won { "Your team wins".to_string() } else { format!("Team {team} wins") });
+        return identities.room_cue(guest, &if won { "Your team wins".to_string() } else { format!("Team {team} wins") });
     }
-    result_cue(guest, &winners.iter().copied().map(player).collect::<Vec<_>>())
+    result.cue(identities, guest)
 }
 
-/// What a phone that arrives, or returns, is told: its place, or how the match it missed ended.
-fn arrival_cue(guest: PlayerId, format: Format, winners: Option<&[usize]>) -> RoomCue {
-    match winners {
-        Some(winners) => ending_cue(guest, format, winners),
-        None => role_cue(guest, format),
+/// What a phone that arrives, returns or is known by something new is told: its place, or how the
+/// match it missed ended.
+fn arrival_cue(identities: &SeatIdentities, guest: PlayerId, playing: &ArenaMatch) -> RoomCue {
+    let format = playing.rules.format;
+    match (&playing.rules.winners, &playing.result) {
+        (Some(winners), Some(result)) => ending_cue(identities, guest, format, winners, result),
+        _ => role_cue(identities, guest, format),
     }
 }
 
@@ -118,21 +122,28 @@ impl PongGame {
         // The two-player board is put away whole: its patty would play on unseen.
         self.start_game(ctx.world);
         self.leave_arena_match(ctx.world);
+        // The creator may have stood over the lobby while people came and went.
+        self.arena.seats.update(ctx.input, ctx.players, false);
+        let humans = self.human_seats();
+        if let Some(players) = &mut self.wardrobe {
+            players.begin_match(ctx, humans);
+        }
         let rules = Arena::new(self.settings.chaos, self.settings.format, self.arena.match_number);
         self.arena.match_number = self.arena.match_number.wrapping_add(1);
-        self.sheets.grips.load(ctx.assets, crate::constants::TONG_RIGHT.path);
         let cast = self.spawn_arena_cast(ctx.world, &rules);
         self.arena.playing = Some(ArenaMatch {
             rules,
             cast,
             jaw_state: [SeatJawState::default(); SEAT_COUNT],
             seconds_since_result: 0.0,
-            cpu_won: false,
+            result: None,
+            computers: [false; SEAT_COUNT],
         });
+        self.dress_tongs(ctx);
         self.state = GameState::Arena;
         self.music.restart(ctx);
-        for guest in self.arena.seats.present() {
-            ctx.emit_room_cue(&role_cue(guest, self.settings.format));
+        for guest in self.arena.seats.tell_everyone(ctx.identities) {
+            ctx.emit_room_cue(&role_cue(ctx.identities, guest, self.settings.format));
         }
     }
 
@@ -154,10 +165,10 @@ impl PongGame {
             self.reset_to_title(ctx.world);
             return;
         };
-        for guest in self.arena.seats.just_connected() {
-            ctx.emit_room_cue(&arrival_cue(guest, playing.rules.format, playing.rules.winners.as_deref()));
+        for guest in self.arena.seats.to_tell(ctx.identities) {
+            ctx.emit_room_cue(&arrival_cue(ctx.identities, guest, playing));
         }
-        if playing.rules.winners.is_some() {
+        if playing.result.is_some() {
             self.update_arena_result(ctx);
             return;
         }
@@ -193,17 +204,19 @@ impl PongGame {
         let events = playing.rules.step(ctx.delta_time, &inputs);
         let sheet = self.sheets.grips.sheet(crate::constants::TONG_LEFT.path);
         playing.cast.follow(ctx.world, &playing.rules, sheet, ctx.delta_time);
+        self.dress_arena(ctx.world, ctx.identities);
         for event in events {
             self.show_arena_event(ctx, event);
         }
-        if let Some(winners) = self.arena.playing.as_ref().and_then(|playing| playing.rules.winners.clone()) {
-            if let Some(playing) = &mut self.arena.playing {
-                playing.cpu_won = !winners.iter().any(|&seat| self.arena.seats.is_present(player(seat)));
-            }
+        let Some(playing) = &mut self.arena.playing else { return };
+        if let Some(winners) = &playing.rules.winners {
+            playing.computers = std::array::from_fn(|seat| !self.arena.seats.is_present(player(seat)));
+            let result = PartyResult::new(ctx.identities, winners.iter().copied().map(player));
             // The host's own phone, if any, is the big screen.
             for guest in self.arena.seats.present().filter(|&guest| guest != PlayerId::P1) {
-                ctx.emit_room_cue(&ending_cue(guest, self.settings.format, &winners));
+                ctx.emit_room_cue(&ending_cue(ctx.identities, guest, playing.rules.format, winners, &result));
             }
+            playing.result = Some(result);
         }
     }
 
@@ -231,7 +244,7 @@ impl PongGame {
             ArenaEvent::Batted { seat, position } | ArenaEvent::Thrown { seat, position } | ArenaEvent::Knocked { by: seat, position, .. } => {
                 let away = position - playing.rules.tongs[seat].position;
                 self.music.hit(ctx, tongs[seat]);
-                let burst = paddle_hit_burst(seat_color_vec(seat), away.normalize_or_zero(), &theme, white);
+                let burst = paddle_hit_burst(seat_color_vec(ctx.identities, seat), away.normalize_or_zero(), &theme, white);
                 ctx.particles.spawn_burst(position, &burst);
                 if let ArenaEvent::Knocked { seat: robbed, .. } = event {
                     ctx.emit_room_cue(&RoomCue::haptic(player(robbed), "hit"));
@@ -247,7 +260,7 @@ impl PongGame {
                     set_clip_state(ctx.world, grill, GRILL_SCORE);
                 }
                 for owner in format.owners(side) {
-                    ctx.particles.spawn_burst(position, &goal_explosion(seat_color_vec(owner), &theme, white));
+                    ctx.particles.spawn_burst(position, &goal_explosion(seat_color_vec(ctx.identities, owner), &theme, white));
                     ctx.emit_room_cue(&RoomCue::haptic(player(owner), "score"));
                 }
             }

@@ -202,7 +202,7 @@ the former `beinsiculous.games.pong.*` keys read at boot.
 `src/arena/` is a mode of its own: `sim.rs` is the whole match with no engine in it (tongs, patties, grills, points, the CPU), `view.rs` the picture, `mod.rs` the room, the input and the cues. It shares the pause gate, the tong and grill art, `drive_tong` and `knock.rs` with the two-player game and nothing else: no physics, power-ups or achievements. `Format` says who plays whom: free-for-all gives every seat the grill facing it, and teams (P1 and P3 against P2 and P4) share the left and right ones. A grill pays its owner whoever puts the patty there, as in the two-player game.
 
 - **Who holds a seat comes from the engine's `PartySeats`**, never from who is pressing something: a guest with still thumbs sends nothing. An empty seat is the CPU's, with the points it has.
-- **The arena wears no outfits.** Its four tongs are the bare candy and ice looks, and its pause menu has no Profile row: a grip belongs to one of two players, and here color and number tell four apart.
+- **Everyone plays in their own outfit, letters and color.** They come from `ctx.identities`; a computer's tong, and a guest who has chosen nothing, wears the bare grip of their side. `dress_arena` keeps only the sheets somebody wears in memory, since a grip is 20 MB. Teams keep the two team colors, so partners can be seen. The result keeps the winner's letters after they leave (`PartyResult`).
 - **Each part of a step finishes for all four seats before the next begins**, and ties are settled by a roll, never by seat number. The test that plays hundreds of computer matches holds every seat and team to a fair share of wins; two past biases came from hashing a counter for dice and from guard spots worked out from the seat number.
 - **Only the host's machine moves the format screen, the lobby and the result screen** (`MenuInput::read_local`). The classic modes and the title hear the first two seats (`CLASSIC_SEATS`).
 
@@ -268,7 +268,8 @@ and the telemetry. The constants are in `src/constants.rs`, the tests in
   regeneration; runtime uses the committed closure. `music-source/README.md` documents
   rebuilding and installation through the engine's save API.
 
-- The build with the player creator and the twin sticks is `/games/tong/v23/`; the next is v24. The
+- The build with the player creator and the twin sticks is `/games/tong/v23/`. v24 adds outfits, letters
+  and colors in the arena, and the next game build is v25. The
   editor is `/playground/pong/v12/`; its next build is v13. A component of the game's own that a
   patty or tong carries must be registered, as `PattyMotion` is, or the editor drops it on Stop. Keep the previous playable version for rollback. The checks in
   `src/web_entry.rs` must agree for every later release.
