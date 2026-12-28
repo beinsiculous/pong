@@ -140,10 +140,6 @@ impl Game for PongGame {
         self.playfield.left_goal = Some(spawn_goal_sensor(ctx.world, "Left Goal", -GOAL_SENSOR_X));
         self.playfield.right_goal = Some(spawn_goal_sensor(ctx.world, "Right Goal", GOAL_SENSOR_X));
 
-        // The grid is the engine's now (D5): it simulates and draws the backdrop
-        // entity, and gameplay events queue impulses into it.
-        self.playfield.backdrop = Some(spawn_backdrop(ctx.world, &self.current_theme()));
-
         controls::settle(ctx.players);
         self.music.start(ctx);
         log::info!("tong: init complete");

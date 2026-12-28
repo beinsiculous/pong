@@ -3,7 +3,6 @@
 
 use engine_core::prelude::*;
 use crate::constants::*;
-use crate::spawning::backdrop_color;
 use crate::types::*;
 
 impl PongGame {
@@ -72,7 +71,6 @@ impl PongGame {
         self.power_ups = PowerUpState::default();
         self.balls.before_boost.clear();
         self.balls.speed_mult.clear();
-        self.apply_backdrop_theme(world);
         // A restart reuses the meatball already in play: one that was still toasted when
         // the last match ended — its boost long stopped — would otherwise stay toasted
         // for good, since only the timer's expiry un-toasts.
@@ -97,18 +95,6 @@ impl PongGame {
         self.power_ups.speed_boost.stop();
         self.reset_positions(world);
         self.state = GameState::TitleScreen { selection: 0 };
-    }
-
-    /// Give the backdrop grid the chosen chaos mode's colour. The mode is picked after
-    /// `init()` spawned the backdrop, so the colour it was born with is Normal's; this
-    /// is the one themed surface left on the court, and it follows the pick from here.
-    pub(crate) fn apply_backdrop_theme(&self, world: &mut World) {
-        let color = backdrop_color(&self.current_theme());
-        if let Some(backdrop) = self.playfield.backdrop {
-            if let Some(grid) = world.get_mut::<GridBackdrop>(backdrop) {
-                grid.color = color;
-            }
-        }
     }
 
     /// Drop every detached effect entity. An id the world has already dropped — a puff
@@ -160,9 +146,7 @@ impl PongGame {
         self.physics.update(world, 0.0);
     }
 
-    /// Gameplay sprites only render during a match — menus get the bare court. The
-    /// backdrop grid follows the same rule: it belongs to the match the way the tongs
-    /// do, and it is the only thing here that is not a sprite.
+    /// Gameplay sprites only render during a match — menus get the bare court.
     pub(crate) fn update_entity_visibility(&self, ctx: &mut GameContext) {
         let in_arena = self.state == GameState::Arena;
         let visible = !in_arena && !matches!(
@@ -181,11 +165,6 @@ impl PongGame {
             .chain(self.power_ups.active.entities());
         set_sprites_visible(ctx.world, self.transient_visuals.iter().copied(), visible || in_arena);
         set_sprites_visible(ctx.world, entities, visible);
-        if let Some(backdrop) = self.playfield.backdrop {
-            if let Some(grid) = ctx.world.get_mut::<GridBackdrop>(backdrop) {
-                grid.visible = visible || in_arena;
-            }
-        }
     }
 }
 
@@ -258,23 +237,6 @@ mod tests {
         lifetimes.update(&mut world, 0.2);
         assert!(!world.entities().contains(&fire), "the fire ends itself");
         assert!(world.entities().contains(&extra), "and takes nothing else with it");
-    }
-
-    #[test]
-    fn test_starting_a_match_gives_the_backdrop_the_chosen_modes_colour() {
-        use crate::spawning::spawn_backdrop;
-        let mut world = World::new();
-        let mut game = PongGame::default();
-        // Spawned as `init()` spawns it: with whatever mode the game booted in.
-        let born_with = game.current_theme();
-        game.playfield.backdrop = Some(spawn_backdrop(&mut world, &born_with));
-
-        game.settings.chaos = ChaosMode::Insane;
-        game.start_game(&mut world);
-
-        let grid = world.get::<GridBackdrop>(game.playfield.backdrop.expect("backdrop")).expect("grid");
-        assert_eq!(grid.color, backdrop_color(&game.current_theme()), "the pick reaches the grid");
-        assert_ne!(grid.color, backdrop_color(&born_with), "and it is not the boot mode's colour");
     }
 
     #[test]

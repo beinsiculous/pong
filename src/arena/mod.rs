@@ -16,7 +16,6 @@ mod view;
 use engine_core::prelude::*;
 
 use crate::effects::{goal_explosion, paddle_hit_burst};
-use crate::gameplay::ripple_grid;
 use crate::types::*;
 pub(crate) use sim::Format;
 use sim::{team, Arena, ArenaEvent, SeatInput, SEAT_COUNT};
@@ -145,7 +144,6 @@ impl PongGame {
         if self.pause_holds(ctx) {
             return;
         }
-        self.music.pulse(ctx, [None, None]);
 
         let toggles = crate::menu::jaws_toggle(ctx.settings);
         let Some(playing) = &mut self.arena.playing else { return };
@@ -186,7 +184,7 @@ impl PongGame {
         }
     }
 
-    /// The burst, the ripple, the note and the phones' buzz each event has.
+    /// The burst, the note and the phones' buzz each event has.
     fn show_arena_event(&mut self, ctx: &mut GameContext, event: ArenaEvent) {
         let Some(playing) = &self.arena.playing else { return };
         let (tongs, grills, format) = (playing.cast.tongs, playing.cast.grills, playing.rules.format);
@@ -198,7 +196,6 @@ impl PongGame {
                 self.music.hit(ctx, tongs[seat]);
                 let burst = paddle_hit_burst(seat_color_vec(seat), away.normalize_or_zero(), &theme, white);
                 ctx.particles.spawn_burst(position, &burst);
-                ripple_grid(ctx.world, position, crate::constants::HIT_RIPPLE_STRENGTH, crate::constants::HIT_RIPPLE_RADIUS);
                 if let ArenaEvent::Knocked { seat: robbed, .. } = event {
                     ctx.emit_room_cue(&RoomCue::haptic(player(robbed), "hit"));
                 }

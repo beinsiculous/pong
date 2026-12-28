@@ -161,13 +161,6 @@ pub(crate) fn lay_tong_jaw(world: &mut World, tong: EntityId, rest: Jaw) {
     }
 }
 
-/// The backdrop grid's colour for a chaos theme: its grid colour at the low alpha D5
-/// asks for, so the lattice reads over the court without veiling it.
-pub(crate) fn backdrop_color(theme: &ChaosTheme) -> Vec4 {
-    let grid = theme.grid_color;
-    Vec4::new(grid.x, grid.y, grid.z, BACKDROP_ALPHA)
-}
-
 /// Spawn one wall's collider: a single continuous box the width of the court. The
 /// strips that draw it are separate, visual-only entities — abutting strip-sized boxes
 /// would give the ball a seam to catch on.
@@ -256,20 +249,6 @@ pub(crate) fn spawn_court(world: &mut World, sheet: &SpriteSheet) -> EntityId {
         (rows as f32 - 1.0) * COURT_TILE_PX / 2.0,
     );
     world.spawn().with(Name::new("Court")).with(Transform2D::new(anchor)).with(map).id()
-}
-
-/// Spawn the deforming grid drawn over the court (D5): the engine simulates and draws
-/// it, gameplay events ripple it.
-pub(crate) fn spawn_backdrop(world: &mut World, theme: &ChaosTheme) -> EntityId {
-    world.spawn()
-        .with(Name::new("Grid Backdrop"))
-        .with(Transform2D::new(Vec2::ZERO))
-        .with(GridBackdrop {
-            draw_order: GridDrawOrder::OverSprites,
-            color: backdrop_color(theme),
-            ..GridBackdrop::default()
-        })
-        .id()
 }
 
 

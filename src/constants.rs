@@ -157,17 +157,7 @@ pub(crate) const COURT_TILE_PX: f32 = 64.0;
 /// The scored patty burns at its last position for this many seconds.
 pub(crate) const GOAL_FIRE_LIFETIME: f32 = 1.5;
 
-/// The backdrop grid's alpha, well under the preset's resting value: the lattice
-/// reads over the court art without veiling it (D5).
-pub(crate) const BACKDROP_ALPHA: f32 = 0.25;
-
 pub(crate) const WIN_SCORE: u32 = 7;
-
-/// The paddle-hit ripple in the backdrop grid; the beat pulse is a share of it.
-pub(crate) const HIT_RIPPLE_STRENGTH: f32 = 240.0;
-pub(crate) const HIT_RIPPLE_RADIUS: f32 = 80.0;
-/// A beat that is not a bar line ripples the grills at this share of a hit.
-pub(crate) const BEAT_PULSE_FRACTION: f32 = 0.25;
 
 /// Countertop Circuit stays under ai/music with its original-composition provenance.
 pub(crate) const SONG_PATH: &str = "ai/music/ai_tong.mid";

@@ -62,9 +62,9 @@ This is a single-crate game (`insiculous_pong`) built on the in-house `insiculou
 
 **All tuning lives in `src/constants.rs`** (sizes, speeds, colours, the sheets block, power-up timing) and all entity creation lives in `src/spawning.rs`, spawned from those constants. Values tuned live in the editor inspector must be copied back into constants.rs to persist.
 
-**Chaos modes** (Normal / Insane / Ridiculous / Insiculous) are an engine-provided `ChaosMode` enum. Insane doubles a per-ball speed multiplier (`ball_speed_mult: HashMap<EntityId, f32>`) on each paddle hit; Ridiculous starts with a second ball in `extra_balls`; Insiculous is both. `chaos_theme.rs` (engine) maps each mode to a color theme: its grid colour reaches the backdrop grid at match start (`start_game` — the mode is picked after `init()`), its `particle_count_mult` and accent colour reach the particle bursts every frame, and **nothing tints the art** — the sprites are the sheets' own colours.
+**Chaos modes** (Normal / Insane / Ridiculous / Insiculous) are an engine-provided `ChaosMode` enum. Insane doubles a per-ball speed multiplier (`ball_speed_mult: HashMap<EntityId, f32>`) on each paddle hit; Ridiculous starts with a second ball in `extra_balls`; Insiculous is both. `chaos_theme.rs` (engine) maps each mode to a color theme: its `particle_count_mult` and accent colour reach the particle bursts every frame, and **nothing tints the art** — the sprites are the sheets' own colours.
 
-**Visuals:** the art is the Deion sheets, drawn 1× and snapped. Every art sprite is white with emissive 0, so the neon build's bloom is gone with it. What is left of the Geometry-Wars look is the **backdrop grid**: `init()` spawns one entity carrying the engine's `GridBackdrop` (over-sprites, the theme's grid colour at a low alpha — D5), the engine simulates and draws it, and gameplay queues impulses into it through `ripple_grid`. The only line-buffer work the game still pushes itself is `gameplay/mod.rs`'s collider overlay, for F1.
+**Visuals:** the art is the Deion sheets, drawn 1× and snapped. Every art sprite is white with emissive 0, so the neon build's bloom is gone with it. The only line-buffer work the game pushes itself is `gameplay/mod.rs`'s collider overlay, for F1.
 
 **Paths:** assets and saves resolve through `game_root()` in main.rs (exe directory if it contains `assets/`, else `CARGO_MANIFEST_DIR`), so `cargo run` works from any cwd. Achievements persist to `saves/pong_achievements.json`; achievement definitions and unlock logic live in `achievements.rs` and register with the engine's achievement system in `register_achievements()`, which the engine calls before the window opens; `cargo run -- --achievements-manifest <path>` exports the list.
 
@@ -206,10 +206,10 @@ the former `beinsiculous.games.pong.*` keys read at boot.
 ## Music (Countertop Circuit, 2026-11)
 
 Tong plays the original *Countertop Circuit* through the engine's conductor (`training.md` §
-Conductor Pattern in the engine). Tong's part is `src/music.rs` — its moments, its counts and
-its pulse — standing on the engine's `GameMusic` (`engine_core::game_music`), which carries the
-rules every game's song shares: the request, the match start's identity rule, the jam's latch,
-the beat and the telemetry. The constants are in `src/constants.rs`, the tests in
+Conductor Pattern in the engine). Tong's part is `src/music.rs` — its moments and its
+counts — standing on the engine's `GameMusic` (`engine_core::game_music`), which carries the
+rules every game's song shares: the request, the match start's identity rule, the jam's latch
+and the telemetry. The constants are in `src/constants.rs`, the tests in
 `src/music_tests.rs`.
 
 - **The song** is `assets/ai/music/ai_tong.mid` and its engine-saved sidecar: 32 bars
@@ -251,15 +251,12 @@ the beat and the telemetry. The constants are in `src/constants.rs`, the tests i
   again on its first frame — the first match start then finds it in the slot and seeks it to the
   top (the own-song branch above); with a song open in the Conductor panel, that song is the
   session's music and a match leaves it alone. Stop ends it.
-- **The pulse**: on each bar line the backdrop grid takes the full hit ripple under each grill,
-  on any other beat a quarter of it, while Serving or Playing and never under the pause menu
-  (the frozen grid discards impulses).
 - **No recorded fallback.** A song that cannot play is logged once at `error` ("tong: the
   song could not play: …"), every trigger is refused and counted, and Tong is as silent as it was
   before it had music; each match start asks again (later failures at `debug`).
 - **Telemetry**: every five seconds a `conductor=on …` line (the engine's
   `SongSnapshot::log_line`, the window's maxima taken, then the frame p95 and mean and the
-  game's `hits`, `goals`, `moves`, `jam_units`, `pulsed`, `refused`), at `info` when asked —
+  game's `hits`, `goals`, `moves`, `jam_units`, `refused`), at `info` when asked —
   `?telemetry=1` on the web page, `TONG_TELEMETRY=1` natively — and at `debug` otherwise.
   `init` ends with `tong: init complete`, the line the boot measurement stops on.
 - **The bank** is `assets/soundfonts/ai_tong.sf2`, original finite MIDI Evil samples,

@@ -212,8 +212,6 @@ pub(crate) struct Playfield {
     /// The strips that draw each wall. The walls' colliders are separate entities with
     /// no sprite, so nothing needs their handles.
     pub(crate) wall_strips: Vec<EntityId>,
-    /// The engine-simulated spring grid drawn over the court (D5).
-    pub(crate) backdrop: Option<EntityId>,
     pub(crate) left_paddle: Option<EntityId>,
     pub(crate) right_paddle: Option<EntityId>,
     pub(crate) dancers: Vec<EntityId>,
@@ -427,7 +425,7 @@ pub struct PongGame {
     /// Scroll offset (px) of the achievements page — its content is taller
     /// than the window; W/S move it.
     pub(crate) achievements_scroll: f32,
-    /// The song, its triggers, its pulse and its telemetry.
+    /// The song, its triggers and its telemetry.
     pub(crate) music: crate::music::Music,
     /// Who is in the four-player arena, and its match while one is on.
     pub(crate) arena: crate::arena::ArenaMode,

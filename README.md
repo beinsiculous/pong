@@ -145,7 +145,7 @@ the patty. A knife splits it. In multiball play each tong can hold one patty and
 goal removes only the scoring patty. The next kickoff comes when all patties score.
 
 - **1× art, pixel-snapped.** One art pixel is one window pixel, nearest-filtered, no faked
-  scale and no bloom over the top. The spring-mass grid still ripples over the countertop.
+  scale and no bloom over the top.
 - **Art arrives only through the sync.** `assets/sprites/sync.list` pins the `deion_assets`
   commit it came from, and `python3 deion_assets/scripts/sync_sprites.py .` copies each sheet in;
   the working set's `scripts/check-sprite-sync.sh` proves a game's copies still match that pin.
