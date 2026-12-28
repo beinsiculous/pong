@@ -278,7 +278,7 @@ impl PongGame {
             // Mirror the runtime selection into the engine context so any
             // code reading ctx.chaos_mode agrees with self.settings.chaos.
             ctx.chaos_mode = self.settings.chaos;
-            self.start_match(ctx);
+            self.start_when_players_are_ready(ctx);
         }
     }
 }

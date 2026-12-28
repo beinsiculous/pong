@@ -1,4 +1,4 @@
-//! Keep the grip, player number and saved name legible on a shared counter.
+//! Keep the grip, and each player's letters and name, legible on a shared counter.
 use crate::constants::{BALL_RADIUS, GRIP_REACH, WIN_W};
 use crate::gameplay::entity_position;
 use crate::types::*;
@@ -67,10 +67,8 @@ impl PongGame {
             entity_position(ctx.world, self.playfield.paddle(side)?)
         });
         let camera = ctx.game_ui_camera();
-        markers::draw(
-            ctx.ui,
-            plates(view, &camera, positions, self.state == GameState::Serving),
-        );
+        let plates = plates(view, &camera, positions, self.state == GameState::Serving);
+        markers::draw_seats(ctx.ui, plates, ctx.identities);
         let width = ((view.width.min(WIN_W) - score_plate_width) * 0.5 - 12.).min(292.);
         if width < 100. {
             return;

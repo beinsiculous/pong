@@ -403,11 +403,15 @@ fn a_swapped_out_key_restarts_a_match_for_two_and_not_for_one() {
 #[test]
 fn the_score_keeps_its_plain_digits_in_every_language() {
     let mut harness = in_a_match();
-    let english = harness.font_of("P1   0 : 0   P2").expect("the score");
+    let english = harness.font_of("P1").expect("the score");
     harness.context(|_, ctx| ctx.strings.set_locale("pirate"));
     harness.tap(KeyCode::F12);
-    assert_eq!(harness.font_of("CAP'N 1   0 : 0   CAP'N 2"), Some(english));
+    assert_eq!(harness.font_of("P1"), Some(english));
     assert_ne!(harness.font_of("Haul the patty to yer rival's grill!").expect("the help"), english, "Pirate has a font of its own");
+    harness.game_mut().state = GameState::GameOver { left_wins: true };
+    harness.step(FRAME, &[]);
+    let title = harness.context(|_, ctx| ctx.strings.tr("over.wins").replace("{player}", "P1"));
+    assert_eq!(harness.font_of(&title), Some(english), "and so does the code of whoever won");
 }
 
 mod wardrobe;

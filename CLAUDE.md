@@ -33,14 +33,17 @@ every turn. The gear's cell size and its distance from his middle are the bake's
 `player_labels.rs` marks each moving tong and draws its score portrait.
 Gear hangs outside the bottom curve or round the arms, never over the eyes, so there are no hats.
 
-The title menu allows changes to both seats. Pause allows outfit changes for
-active local players. Run the engine wardrobe update before handling game
-input and keep the pause clock stopped while editing. Names come from
-`Wardrobe::label`, which hides them while a Party Room shares the screen.
-Keep seat numbers visible even when names are hidden. The editor uses a
-temporary roster. Browser profiles live in `beinsiculous.games.tong.players`
-and native profiles in `tong.players.json`. The match score resets each game.
-Achievements stay in the shared device slot.
+The engine's creator (`players_menu::Wardrobe`, `with_codes`) asks for letters, a color, a look
+and gear before a profile's first match: `start_when_players_are_ready` stands between the menu and
+the match, and `update.begin` starts it once everybody is ready. Pause changes the looks of local
+players in the current mode, and a new code waits for the next match (`begin_match`). The engine
+filters out remote seats. Run the wardrobe update before handling game input and keep the pause
+clock stopped while editing. Call a player by `ctx.identities.label` and `.color`, never by a seat
+number. `Wardrobe::label` is the longer name beside it, hidden while a Party Room shares the
+screen. The editor uses a temporary roster. On the site players live on the site's profile, and
+those saved before that in `beinsiculous.games.tong.players` are only read. A native build keeps
+`tong.players.json`. `list_wardrobe` lists the same looks for the site's player page. Scores and
+achievements stay in the existing device slots.
 
 ## Architecture
 
@@ -199,7 +202,7 @@ the former `beinsiculous.games.pong.*` keys read at boot.
 `src/arena/` is a mode of its own: `sim.rs` is the whole match with no engine in it (tongs, patties, grills, points, the CPU), `view.rs` the picture, `mod.rs` the room, the input and the cues. It shares the pause gate, the tong and grill art, `drive_tong` and `knock.rs` with the two-player game and nothing else: no physics, power-ups or achievements. `Format` says who plays whom: free-for-all gives every seat the grill facing it, and teams (P1 and P3 against P2 and P4) share the left and right ones. A grill pays its owner whoever puts the patty there, as in the two-player game.
 
 - **Who holds a seat comes from the engine's `PartySeats`**, never from who is pressing something: a guest with still thumbs sends nothing. An empty seat is the CPU's, with the points it has.
-- **The arena wears no outfits.** Its four tongs are the bare candy and ice looks, and its pause menu has no Players row: a grip belongs to one of two players, and here color and number tell four apart.
+- **The arena wears no outfits.** Its four tongs are the bare candy and ice looks, and its pause menu has no Profile row: a grip belongs to one of two players, and here color and number tell four apart.
 - **Each part of a step finishes for all four seats before the next begins**, and ties are settled by a roll, never by seat number. The test that plays hundreds of computer matches holds every seat and team to a fair share of wins; two past biases came from hashing a counter for dice and from guard spots worked out from the seat number.
 - **Only the host's machine moves the format screen, the lobby and the result screen** (`MenuInput::read_local`). The classic modes and the title hear the first two seats (`CLASSIC_SEATS`).
 
@@ -265,7 +268,7 @@ and the telemetry. The constants are in `src/constants.rs`, the tests in
   regeneration; runtime uses the committed closure. `music-source/README.md` documents
   rebuilding and installation through the engine's save API.
 
-- `dev` of the site serves the playable game at `/games/tong/v21/`; the next build is v22. The
+- The build with the player creator is `/games/tong/v22/`; the next is v23. The
   next editor build uses `/playground/pong/v12/`. Studio keeps
   the published editor and its original assets together until a separate
   editor rollout. Keep the previous playable version for rollback. The checks in

@@ -4,7 +4,7 @@
 //! and gear is a tenth of that. The menu deals in [`Look`]s, and [`GripSheets`] holds only the
 //! sheets of those on screen.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::path::Path;
 
 use crate::{
@@ -15,7 +15,7 @@ use crate::{
 use engine_core::{
     assets::sprite_sheet::prepare_sheet,
     players::{Roster, Seat},
-    players_menu::{draw_dressed_cell, matching_sheet, Base, Choice, Preview, Wardrobe},
+    players_menu::{draw_dressed_cell, matching_sheet, Base, Choice, GearRules, ListedGear, ListedLayer, ListedLook, Preview, Wardrobe, WardrobeListing},
     prelude::*,
 };
 
@@ -41,10 +41,20 @@ impl Gear {
         Self { path, cell: 48.0, ahead: 17.0 }
     }
 
+    /// How far from his middle the cell is centred at this heading, up being positive.
+    fn offset(&self, heading: Heading) -> Vec2 {
+        (heading.baked_aim() * self.ahead).round()
+    }
+
+    fn listed(&self, heading: Heading) -> ListedLayer {
+        let offset = self.offset(heading) * Vec2::new(1.0, -1.0);
+        let corner = (TONG_CELL - Vec2::splat(self.cell)) / 2.0 + offset;
+        ListedLayer { sheet: self.path.to_owned(), corner: [corner.x as u32, corner.y as u32], dyes: Vec::new() }
+    }
+
     /// The gear as it lies on a tong drawn at this heading.
     pub(crate) fn worn(&self, sheet: &SpriteSheet, tong: &SpriteSheet, heading: Heading) -> WornSprite {
-        let offset = (heading.baked_aim() * self.ahead).round();
-        WornSprite::new(sheet.texture.id, sheet.grid, Vec2::splat(self.cell), tong.grid, TONG_CELL, offset)
+        WornSprite::new(sheet.texture.id, sheet.grid, Vec2::splat(self.cell), tong.grid, TONG_CELL, self.offset(heading))
     }
 }
 
@@ -105,6 +115,20 @@ impl Grip {
     }
 }
 
+/// Every tong and piece, pictured with his tips up and to the right: on a slant even the gear that
+/// hangs outside his bend stays within his cell.
+pub(crate) fn listing() -> WardrobeListing {
+    let heading = Heading::nearest(std::f32::consts::FRAC_PI_4);
+    let looks = GRIPS.iter().map(|grip| ListedLook {
+        choice: grip.choice,
+        sheet: grip.bare.tong.to_owned(),
+        bare: None,
+        usual: Vec::new(),
+        gear: grip.gear().map(|(choice, gear)| (choice, ListedGear::Layer(gear.listed(heading)))).to_vec(),
+    });
+    WardrobeListing { looks: looks.collect(), cells: WardrobeListing::one_cell(&heading.clip_name(TONG_OPEN)), rules: GearRules::default() }
+}
+
 /// The menu's own pose: he turns on the spot, which shows the gear from every side.
 const POSE_TURN: &str = "turn";
 const TURN_SECONDS: f32 = 4.0;
@@ -133,10 +157,9 @@ pub(crate) struct GripSheets {
     others: Vec<SpriteSheet>,
     /// Sheets that would not load, which are not tried again: they are asked for every frame.
     refused: Vec<&'static str>,
-    /// What the menu last asked to show, and what it last did: a look is loaded a frame after it
-    /// is asked for, and the one before it stands in.
-    asked: Cell<Option<Look>>,
-    previewed: Cell<Look>,
+    /// What the player screens asked to show since the last frame. A look is loaded a frame after
+    /// it is asked for.
+    asked: RefCell<Vec<Look>>,
 }
 
 impl Default for GripSheets {
@@ -147,7 +170,7 @@ impl Default for GripSheets {
 
 impl GripSheets {
     pub(crate) fn new(candy: SpriteSheet) -> Self {
-        Self { candy, others: Vec::new(), refused: Vec::new(), asked: Cell::new(None), previewed: Cell::new(Look::CANDY) }
+        Self { candy, others: Vec::new(), refused: Vec::new(), asked: RefCell::default() }
     }
 
     fn find(&self, path: &str) -> Option<&SpriteSheet> {
@@ -186,16 +209,20 @@ impl GripSheets {
         self.refused.push(path);
     }
 
-    /// Hold these looks, and the one the open menu shows, and let every other go.
+    /// Hold these looks, and those the open player screen shows, and let every other go.
     fn hold(&mut self, assets: &mut AssetManager, wanted: impl IntoIterator<Item = Look>) {
-        let wanted: Vec<_> = wanted.into_iter().chain(self.asked.take()).collect();
+        let mut wanted: Vec<_> = wanted.into_iter().collect();
+        let asked = self.asked.take();
         self.others.retain(|sheet| {
-            let is_wanted = wanted.iter().any(|look| look.paths().any(|path| path == sheet.path));
+            let is_wanted = wanted.iter().chain(&asked).any(|look| look.paths().any(|path| path == sheet.path));
             if !is_wanted {
                 assets.unload_texture(sheet.texture);
             }
             is_wanted
         });
+        // A screen of outfits asks for seven at once. One is loaded a frame, so none of them stalls.
+        let is_settled = |look: &&Look| look.paths().all(|path| self.find(path).is_some() || self.refused.contains(&path));
+        wanted.extend(asked.iter().find(|look| !is_settled(look)));
         for look in wanted {
             self.load(assets, look.tong);
             if let Some(gear) = look.gear {
@@ -218,11 +245,7 @@ impl GripSheets {
     }
 
     pub(crate) fn preview(&self, ui: &mut UIContext, mut preview: Preview<'_>, look: Look) {
-        self.asked.set(Some(look));
-        if look.paths().all(|path| self.find(path).is_some() || self.refused.contains(&path)) {
-            self.previewed.set(look);
-        }
-        let look = self.previewed.get();
+        self.asked.borrow_mut().push(look);
         let (pose, heading) = if preview.pose.id == POSE_TURN {
             (TONG_OPEN, there_and_back(preview.seconds, preview.frame_offset))
         } else {
@@ -253,7 +276,7 @@ pub(crate) fn load(ctx: &mut GameContext, candy: &SpriteSheet, slug: &'static st
     let roster = if cfg!(any(test, feature = "editor")) || !ctx.settings.has_game_slot() {
         Roster::default()
     } else {
-        Roster::for_game(slug)
+        Roster::for_player_profiles(slug)
     };
     load_for_roster(ctx, candy, roster)
 }
@@ -284,6 +307,7 @@ pub(crate) fn load_for_roster(ctx: &mut GameContext, candy: &SpriteSheet, roster
     })
     .expect("the candy tong is required, and the menu has poses")
     .with_guest_base(Seat::Two, GRIPS[1].choice)
+    .with_codes()
 }
 
 impl PongGame {
@@ -397,7 +421,7 @@ mod tests {
         let mut assets = assets();
         let mut grips = GripSheets::new(crate::load_sheet(&mut assets, &TONG_LEFT));
         for look in every_look() {
-            grips.asked.set(Some(look));
+            grips.asked.borrow_mut().push(look);
             grips.hold(&mut assets, [Look::CANDY, Look::ICE]);
             assert!(look.paths().all(|path| grips.find(path).is_some()));
             assert_eq!(grips.worn(look, Heading::nearest(0.0)).is_some(), look.gear.is_some());
@@ -406,6 +430,19 @@ mod tests {
         grips.hold(&mut assets, [Look::CANDY, Look::CANDY]);
         assert_eq!(grips.held(), [TONG_LEFT.path]);
         assert_eq!(assets.texture_count(), 1);
+    }
+
+    #[test]
+    fn a_screen_of_outfits_is_loaded_one_a_frame_and_then_shows_them_all() {
+        let mut assets = assets();
+        let mut grips = GripSheets::new(crate::load_sheet(&mut assets, &TONG_LEFT));
+        let looks: Vec<_> = GRIPS[1].looks().collect();
+        for frame in 1..=looks.len() {
+            grips.asked.borrow_mut().extend(&looks);
+            grips.hold(&mut assets, [Look::CANDY, Look::CANDY]);
+            assert_eq!(grips.held().len(), frame + 1, "the candy tong, and one more sheet a frame");
+        }
+        assert!(looks.iter().flat_map(|look| look.paths()).all(|path| grips.find(path).is_some()));
     }
 
     #[test]

@@ -1,5 +1,9 @@
 //! Exercise the live jaw, including the grip ownership the pause menu must not steal.
 use super::*;
+use engine_core::{
+    players::{Outfit, Roster, Seat},
+    test_support::{zap_and_boo, SavedPlayers},
+};
 use crate::gameplay::entity_position;
 use crate::types::TONG_CLOSING;
 use InputEvent::*;
@@ -22,29 +26,22 @@ fn grip(run: &Match, side: Side) -> String {
     }
 }
 
-fn change_bow(run: &mut Match, side: Side, direction: KeyCode, save: bool) {
+/// From pause, give a tong a piece of gear.
+fn change_bow(run: &mut Match, side: Side, bow: &str) {
     run.tap(ArrowDown);
     run.tap(Enter);
     assert!(run.game().wardrobe.as_ref().unwrap().is_open());
-    if side == Side::Right {
-        run.tap(ArrowRight);
-    }
-    run.tap(ArrowDown);
-    run.tap(ArrowDown);
-    run.tap(direction);
-    if save {
-        for _ in 0..4 {
-            run.tap(ArrowUp);
-        }
-        run.tap(Enter);
-        if run.game().wardrobe.as_ref().unwrap().is_open() {
-            run.tap(Enter);
-        }
-    } else {
-        run.tap(Escape);
-    }
+    let seat = if side == Side::Left { Seat::One } else { Seat::Two };
+    run.dress_on_player_screen(Some(seat), &[["Gear", bow]]);
     assert!(!run.game().wardrobe.as_ref().unwrap().is_open());
     assert!(run.game().pause.is_active());
+}
+
+fn with_players(run: &mut Match, roster: Roster) {
+    run.context(|game, ctx| {
+        let candy = game.sheets.grips.sheet(crate::constants::TONG_LEFT.path);
+        game.wardrobe = Some(crate::grips::load_for_roster(ctx, candy, roster));
+    });
 }
 
 #[test]
@@ -106,7 +103,7 @@ fn both_players_can_change_bow_mid_grab_keep_the_same_aim_and_score() {
         let before = state(&run);
         assert_eq!(before.1, Some(TONG_CLOSING.to_string()));
         let bare = grip(&run, side);
-        change_bow(&mut run, side, ArrowRight, true);
+        change_bow(&mut run, side, "Mustard bow");
         assert_eq!(state(&run), before);
         let tied = grip(&run, side);
         assert_ne!(tied, bare);
@@ -123,11 +120,7 @@ fn both_players_can_change_bow_mid_grab_keep_the_same_aim_and_score() {
         run.context(|game, ctx| game.start_match(ctx));
         assert_eq!(grip(&run, side), tied);
         run.tap(Escape);
-        change_bow(&mut run, side, ArrowLeft, false);
-        assert_eq!(grip(&run, side), tied);
-        run.tap(Escape);
-        run.tap(Escape);
-        change_bow(&mut run, side, ArrowLeft, true);
+        change_bow(&mut run, side, "None");
         assert_eq!(grip(&run, side), bare);
     }
 }
@@ -135,13 +128,11 @@ fn both_players_can_change_bow_mid_grab_keep_the_same_aim_and_score() {
 #[test]
 fn a_right_grip_prepared_at_title_is_reserved_for_local_two_player_matches() {
     let mut run = booted(config());
+    with_players(&mut run, zap_and_boo([Outfit::new("candy", None), Outfit::new("ice", None)]));
     highlight(&mut run, TitleItem::Players);
-    for key in [
-        Enter, ArrowRight, ArrowDown, ArrowDown, ArrowDown, ArrowDown, ArrowRight, ArrowUp,
-        ArrowUp, ArrowUp, ArrowUp, ArrowUp, ArrowUp, Enter, Enter,
-    ] {
-        run.tap(key);
-    }
+    run.tap(Enter);
+    run.choose_on_player_screen("Continue");
+    run.dress_on_player_screen(Some(Seat::Two), &[["Gear", "Mustard bow"]]);
     assert_eq!(
         run.game().state,
         GameState::TitleScreen {
@@ -162,8 +153,9 @@ fn a_right_grip_prepared_at_title_is_reserved_for_local_two_player_matches() {
     run.tap(ArrowDown);
     run.tap(Enter);
     assert!(run.game().wardrobe.as_ref().unwrap().is_open());
-    run.tap(ArrowDown);
-    run.tap(ArrowRight);
+    for name in ["Gear", "Bell"] {
+        run.choose_on_player_screen(name);
+    }
     run.step(
         FRAME,
         &[RemotePlayerUpdated {
@@ -220,7 +212,7 @@ fn the_boost_and_chaos_banner_follow_the_score_into_the_scene_panel() {
             ctx.clip_engine_ui(Rect::from_pos_size(origin, Vec2::new(480., 360.)));
             game.draw_ui(ctx);
             ctx.ui.end_frame();
-            ["P1   ", "INSANE", "SPEED BOOST"].map(|label| {
+            ["P1", "INSANE", "SPEED BOOST"].map(|label| {
                 ctx.ui
                     .draw_list()
                     .commands()
@@ -247,7 +239,6 @@ fn the_boost_and_chaos_banner_follow_the_score_into_the_scene_panel() {
 fn the_first_match_uses_distinct_guest_grips_or_their_saved_bows() {
     use crate::constants::{TONG_LEFT, TONG_RIGHT};
     const CANDY_BERRY: &str = "sprites/ai_tong_candy_3d.png in sprites/ai_tong_berry_3d.png";
-    use engine_core::players::{Outfit, Roster, Seat};
     for saved in [false, true] {
         let mut run = booted(config());
         let expected = if saved {
@@ -275,4 +266,98 @@ fn the_first_match_uses_distinct_guest_grips_or_their_saved_bows() {
         }
         assert_eq!([grip(&run, Side::Left), grip(&run, Side::Right)], expected);
     }
+}
+
+#[test]
+fn a_first_match_waits_for_the_creator_and_saved_players_just_load() {
+    let saved = SavedPlayers::new("tong");
+    let launch = || {
+        let mut run = booted(config());
+        with_players(&mut run, saved.roster());
+        for key in [ArrowDown, Enter, Enter] {
+            run.tap(key);
+        }
+        run
+    };
+    let mut run = launch();
+    assert!(run.player_screen_is_open());
+    assert!(matches!(run.game().state, GameState::ChaosSelect { .. }));
+    run.tap(Escape);
+    assert!(matches!(run.game().state, GameState::ChaosSelect { .. }), "leaving starts nothing");
+    run.tap(Enter);
+    assert!(run.press_through_the_creator() > 2);
+    assert_eq!(run.game().state, GameState::Serving);
+    assert_eq!(launch().game().state, GameState::Serving);
+}
+
+#[test]
+fn players_go_by_their_codes_and_colors_on_every_screen() {
+    use engine_core::test_support::DrawCommand;
+    let mut run = booted(config());
+    with_players(&mut run, zap_and_boo([Outfit::new("ice", None), Outfit::new("candy", None)]));
+    run.step(FRAME, &[]);
+    assert_eq!(run.texts_naming_a_seat(), [""; 0]);
+    for key in [ArrowDown, Enter, Enter] {
+        run.tap(key);
+    }
+    for (label, player) in [("ZAP", PlayerId::P1), ("BOO", PlayerId::P2)] {
+        let color = run.context(|_, ctx| ctx.identities.color(player).color());
+        let is_colored = run.ui_commands().iter().any(|command| {
+            matches!(command, DrawCommand::Text { data, .. } if data.text == label && data.color == color)
+        });
+        assert!(is_colored && run.draws_text(label), "{label}");
+    }
+    assert!(run.draws_text("0 : 0   "));
+    assert_eq!(run.context(|_, ctx| ctx.identities.color(PlayerId::P2).id()), "mint");
+    assert_eq!(run.texts_naming_a_seat(), [""; 0]);
+    run.game_mut().state = GameState::GameOver { left_wins: false };
+    run.step(FRAME, &[]);
+    assert!(run.draws_text("BOO WINS!"));
+    assert_eq!(run.texts_naming_a_seat(), [""; 0]);
+}
+
+#[test]
+fn the_court_is_in_the_first_frame_after_the_creator() {
+    let saved = SavedPlayers::new("pong-first-frame");
+    let mut run = booted(config());
+    with_players(&mut run, saved.roster());
+    for key in [ArrowDown, Enter, Enter] {
+        run.tap(key);
+    }
+    assert!(run.player_screen_is_open());
+    for _ in 0..40 {
+        run.step(FRAME, &[KeyPressed(Enter)]);
+        if run.game().state == GameState::Serving {
+            break;
+        }
+        run.step(FRAME, &[KeyReleased(Enter)]);
+    }
+    assert_eq!(run.game().state, GameState::Serving);
+    assert!(run.world().get::<Sprite>(paddle(&run, Side::Left)).unwrap().visible);
+}
+
+#[test]
+fn everything_listed_can_be_worn() {
+    let listing = PongGame::default().list_wardrobe();
+    assert_eq!(listing.looks.len(), 2);
+    let mut run = booted(config());
+    run.context(|game, ctx| game.open_players(ctx, engine_core::players_menu::Entry::Title));
+    run.step(FRAME, &[]);
+    run.choose_on_player_screen("Continue");
+    for look in &listing.looks {
+        run.choose_on_player_screen("Look");
+        run.choose_on_player_screen(look.choice.label);
+        for (gear, _) in &look.gear {
+            run.choose_on_player_screen("Gear");
+            run.choose_on_player_screen(gear.label);
+        }
+    }
+}
+
+#[test]
+fn the_wardrobe_the_site_reads_can_be_written() {
+    let folder = std::env::temp_dir().join(format!("pong-wardrobe-{}", std::process::id()));
+    let written = PongGame::default().list_wardrobe().write(&folder.join("wardrobe.json"), std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/assets")), &Strings::default());
+    std::fs::remove_dir_all(&folder).ok();
+    written.expect("every listed sheet and clip");
 }

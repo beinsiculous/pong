@@ -19,24 +19,21 @@ Assets and saves resolve relative to the executable (falling back to the crate
 directory), so `cargo run` works from any working directory. Achievements
 persist to `saves/pong_achievements.json`.
 
-## Players
+## Profile
 
-Play immediately as a guest or open **Players** on the title screen. Use
-the arrows and Enter or the D-pad and A to choose a seat, create a player,
-pick a look and **Apply**. You can type a name or choose letters on screen.
-Each local player can have a different name and outfit.
+The first match asks who is playing, one picture at a time: one to three letters, a
+color, a look, and what to wear. A player who is already saved goes straight into the match.
+Everything on screen calls you by your letters, in your color.
 
-Pick candy stripes or ice checks, then a mustard bow, a berry bow, a bandana, a wind-up
-key, a bell or sweatbands. The gear turns with your aim as you carry a patty.
+Pick candy stripes or ice checks, then a mustard bow, a berry bow, a bandana, a
+wind-up key, a bell or sweatbands. The gear turns with your aim as you carry a patty.
 
-Pause with Escape or Start and open **Players** to change gear mid-match.
-Choose **Cancel** to keep your previous look. **Animate** and **Step pose**
-let you inspect the outfit at your own pace. Change seats and names at the
-title screen.
+Choose **Profile** on the title screen or in the pause menu to change any of it. New
+letters show from the next match. Nothing needs a keyboard, but you can type your letters.
 
-Named players save locally for this game. Guest outfits last for the session.
-If the game reports **Session only**, your changes will last until you leave.
-The match score lasts for that game. Achievements stay shared on the device.
+On the site a player belongs to your site profile and follows you from game to game. The
+desktop game keeps its own. If the game says **Session only**, changes last until you
+leave. Everyone on the device shares scores and achievements.
 
 ## Controls
 

@@ -454,7 +454,7 @@ impl Default for PongGame {
             frame_count: 0,
             transient_visuals: Vec::new(),
             debug_colliders: false,
-            pause: PauseMenu::with_settings(crate::menu::settings_descriptor()).with_players(),
+            pause: PauseMenu::with_settings(crate::menu::settings_descriptor()).with_profile(),
             wardrobe: None,
             player_font: Default::default(),
             settings_menu: SettingsMenu::new(crate::menu::settings_descriptor()),

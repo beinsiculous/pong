@@ -48,15 +48,20 @@ impl PongGame {
             self.start_arena(ctx);
             return;
         }
+        let humans = self.human_seats();
+        if let Some(players) = &mut self.wardrobe {
+            players.begin_match(ctx, humans);
+        }
         self.start_game(ctx.world);
+        self.dress_tongs(ctx);
         self.music.restart(ctx);
-        ctx.emit_room_cue(&RoomCue::identity(PlayerId::P1, "Player 1 — Left Tong", "#3DFA7E"));
+        ctx.emit_room_cue(&ctx.identities.room_cue(PlayerId::P1, "Left tong"));
         let first_watching = if self.settings.mode == GameMode::TwoPlayer { CLASSIC_SEATS } else { 1 };
         for cue in watching_cues(first_watching) {
             ctx.emit_room_cue(&cue);
         }
         if self.settings.mode == GameMode::TwoPlayer {
-            ctx.emit_room_cue(&RoomCue::identity(PlayerId::P2, "Player 2 — Right Tong", "#F5C451"));
+            ctx.emit_room_cue(&ctx.identities.room_cue(PlayerId::P2, "Right tong"));
         }
     }
 
