@@ -27,6 +27,12 @@ mod settings_tests;
 mod power_ups;
 mod spawning;
 #[cfg(test)]
+mod touch_stick_handoff_tests;
+#[cfg(test)]
+mod touch_stick_order_tests;
+#[cfg(test)]
+mod touch_stick_tests;
+#[cfg(test)]
 mod touch_tests;
 mod types;
 mod wardrobe;
@@ -67,6 +73,9 @@ pub fn game_config(asset_base: &str) -> GameConfig {
         .with_asset_base_path(asset_base)
         .with_touch_controls(
             TouchControls::new(TouchLayout::MoveAimAction)
+                .with_style(TouchStyle::Sticks)
+                .with_style_setting(menu::TOUCH_CONTROLS_SETTING)
+                .with_aim_stick_hold(true)
                 .with_button(GameAction::Action1, "Grip"),
         )
         .with_default_bindings(controls::default_bindings())

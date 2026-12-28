@@ -69,6 +69,10 @@ const JAWS_SETTING: &str = "jaws";
 const JAWS_HOLD: &str = "hold";
 const JAWS_TOGGLE: &str = "toggle";
 
+pub(crate) const TOUCH_CONTROLS_SETTING: &str = "touch_controls";
+const TOUCH_CONTROLS_STICKS: &str = "sticks";
+const TOUCH_CONTROLS_DPADS: &str = "dpads";
+
 /// Whether one press grips and the next throws, rather than a hold and its release.
 pub(crate) fn jaws_toggle(settings: &SettingsManager) -> bool {
     settings.custom_text(JAWS_SETTING, JAWS_HOLD) == JAWS_TOGGLE
@@ -105,6 +109,16 @@ pub(crate) fn settings_descriptor() -> SettingsDescriptor {
                 CustomSettingOption::new(JAWS_TOGGLE, "settings.jaws.toggle", "Toggle"),
             ],
             JAWS_HOLD,
+        ))
+        .with_custom_setting(CustomSettingSpec::cycle(
+            TOUCH_CONTROLS_SETTING,
+            "settings.touch_controls",
+            "Touch Controls",
+            vec![
+                CustomSettingOption::new(TOUCH_CONTROLS_STICKS, "settings.touch_controls.sticks", "Twin Sticks"),
+                CustomSettingOption::new(TOUCH_CONTROLS_DPADS, "settings.touch_controls.dpads", "D-Pads"),
+            ],
+            TOUCH_CONTROLS_STICKS,
         ))
         .with_default_bindings(crate::controls::default_bindings())
 }

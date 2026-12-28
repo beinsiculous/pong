@@ -52,6 +52,11 @@ impl PongGame {
             if opponent.held == Some(ball) {
                 opponent.held = None;
                 opponent.closed = false;
+                opponent.stick_closed = false;
+                opponent.stick_reengage = false;
+                opponent.reengage_aim = None;
+                opponent.button_reengage = false;
+                opponent.pending_flick_throw = None;
                 opponent.blocked = true;
             }
             let control = self.tongs.get_mut(side);
@@ -124,6 +129,11 @@ impl PongGame {
                 continue;
             }
             control.closed = false;
+            control.stick_closed = false;
+            control.stick_reengage = false;
+            control.reengage_aim = None;
+            control.button_reengage = false;
+            control.pending_flick_throw = None;
             control.blocked = true;
             control.stunned = KNOCK_STUN_SECONDS;
             control.recoil = recoil(own.position, other.position, own.aim);
