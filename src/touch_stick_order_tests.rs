@@ -439,12 +439,19 @@ fn returning_to_the_landing_point_after_a_long_drag_never_reverses_a_throw() {
 
 #[test]
 fn rotation_pauses_only_local_matches() {
-    for guests in [0, 2] {
+    use crate::types::GameMode;
+    for (mode, guests, should_pause) in [
+        (GameMode::SinglePlayer, 0, true),
+        (GameMode::SinglePlayer, 2, true),
+        (GameMode::TwoPlayer, 2, false),
+        (GameMode::TwoPlayer, 4, true),
+    ] {
         let mut run = phone_match(PhoneScreen::Landscape);
+        run.game_mut().settings.mode = mode;
         run.step(FRAME, &[InputEvent::RemoteSeatsChanged { seat_mask: guests }]);
         run.use_phone(PhoneScreen::Portrait);
         run.step(FRAME, &[]);
-        assert_eq!(run.game().pause.is_active(), guests == 0);
+        assert_eq!(run.game().pause.is_active(), should_pause);
     }
 }
 

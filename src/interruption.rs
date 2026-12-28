@@ -15,12 +15,19 @@ pub(crate) fn grip_lost(ctx: &GameContext, player: PlayerId, latch: Option<Press
     ctx.players.hold_interrupted(player, GameAction::Action1, ctx.input)
 }
 
+pub(crate) fn wardrobe_retired_controls(ctx: &GameContext, player: PlayerId) -> bool {
+    !ctx.input.remote_players().was_cleared(player)
+        && !ctx.players.player(player).and_then(|binding| binding.pad())
+            .is_some_and(|id| ctx.input.gamepads().disconnected(id))
+        && ctx.input.remote_players().interrupted_actions(player) == 0
+}
+
 impl PongGame {
     pub(crate) fn drop_interrupted_grips(&mut self, ctx: &mut GameContext) {
         // A frozen wardrobe deliberately retires the controls under it.
         let frozen = self.pause.is_active() && self.wardrobe.as_ref().is_some_and(|wardrobe| wardrobe.is_open());
         if self.arena.playing.is_some() {
-            self.drop_interrupted_arena_grips(ctx);
+            self.drop_interrupted_arena_grips(ctx, frozen);
             return;
         }
         for (side, player) in [(Side::Left, PlayerId::P1), (Side::Right, PlayerId::P2)] {
@@ -30,10 +37,7 @@ impl PongGame {
             }
             let control = self.tongs.get_mut(side);
             let latched = crate::menu::jaws_toggle(ctx.settings) && control.closed && !control.stick_closed;
-            if frozen && !latched && !ctx.input.remote_players().was_cleared(player)
-                && !ctx.players.player(player).and_then(|binding| binding.pad())
-                    .is_some_and(|id| ctx.input.gamepads().disconnected(id))
-                && ctx.input.remote_players().interrupted_actions(player) == 0 {
+            if frozen && !latched && wardrobe_retired_controls(ctx, player) {
                 continue;
             }
             if !grip_lost(ctx, player, latched.then_some(control.latch_owner)) {

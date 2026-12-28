@@ -56,8 +56,7 @@ impl PongGame {
         self.dress_tongs(ctx);
         self.music.restart(ctx);
         ctx.emit_room_cue(&ctx.identities.room_cue(PlayerId::P1, "Left tong"));
-        let first_watching = if self.settings.mode == GameMode::TwoPlayer { CLASSIC_SEATS } else { 1 };
-        for cue in watching_cues(first_watching) {
+        for cue in watching_cues(ctx.identities, self.classic_seats()) {
             ctx.emit_room_cue(&cue);
         }
         if self.settings.mode == GameMode::TwoPlayer {

@@ -149,7 +149,7 @@ fn only_the_hosts_machine_starts_restarts_and_leaves() {
 
     rules(&mut harness).winners = Some(vec![1]);
     harness.steps(70, FRAME);
-    assert!(harness.draws_text("PLAYER 2 WINS!"));
+    assert!(harness.draws_text("P2 WINS!"));
     harness.tap_remote(PlayerId::P2, REMOTE_ACTION_1);
     assert!(rules(&mut harness).winners.is_some());
     harness.tap(KeyCode::Enter);
@@ -237,10 +237,19 @@ fn backing_out_goes_one_screen_at_a_time_and_remembers_the_format() {
 
 #[test]
 fn a_phone_that_comes_back_to_a_finished_match_is_told_how_it_ended() {
-    let role = |format, winners: Option<&[usize]>| format!("{:?}", super::arrival_cue(PlayerId(2), format, winners));
+    let role = |format, winners: Option<&[usize]>| {
+        let mut harness = lobby_for(format, &[2]);
+        harness.tap(KeyCode::Enter);
+        if winners.is_some() {
+            rules(&mut harness).winners = winners.map(<[usize]>::to_vec);
+            harness.step(FRAME, &[]);
+        }
+        let playing = harness.game().arena.playing.as_ref().expect("a match is on");
+        format!("{:?}", super::arrival_cue(&SeatIdentities::default(), PlayerId(2), playing))
+    };
     assert!(role(Format::FreeForAll, None).contains(super::TONG_NAMES[2]));
     assert!(role(Format::FreeForAll, Some(&[2])).contains("You win!"));
-    assert!(role(Format::FreeForAll, Some(&[0])).contains("Player 1 wins"));
+    assert!(role(Format::FreeForAll, Some(&[0])).contains("P1 wins"));
     assert!(role(Format::Teams, None).contains("Top Tong, Team 1"));
     assert!(role(Format::Teams, Some(&[0, 2])).contains("Your team wins"));
     assert!(role(Format::Teams, Some(&[1, 3])).contains("Team 2 wins"));
@@ -253,24 +262,75 @@ fn a_guests_win_stays_theirs_after_they_leave() {
     harness.step(FRAME, &[]);
     harness.step(FRAME, &[InputEvent::RemoteSeatsChanged { seat_mask: 0 }]);
     harness.steps((PARTY_SEAT_GRACE_SECONDS / FRAME) as usize + 5, FRAME);
-    assert!(harness.draws_text("PLAYER 2 WINS!"));
+    assert!(harness.draws_text("P2 WINS!"));
 }
 
-/// The outfits are for the one- and two-player modes: the pause menu has no row for them here, so
-/// its second row is Settings.
+/// The sheets a tong and what he wears are from.
+fn worn(harness: &GameHarness<PongGame>, seat: usize) -> Vec<String> {
+    let game = harness.game();
+    let tong = game.arena.playing.as_ref().expect("a match is on").cast.tongs[seat];
+    let bare = harness.world().get::<Sprite>(tong).expect("a tong is drawn").texture_handle;
+    let gear = harness.world().get::<WornSprite>(tong).map(|worn| worn.texture_handle);
+    std::iter::once(bare).chain(gear).map(|texture| game.sheets.grips.path_of(texture).to_owned()).collect()
+}
+
 #[test]
-fn a_pause_offers_no_outfits_and_everyone_keeps_the_plain_art() {
+fn guests_play_in_their_own_tongs_and_everyone_else_in_the_plain_one_of_their_side() {
+    let mut harness = lobby(&[2]);
+    harness.context(|_, ctx| {
+        let look = r#"{"base":"ice","accessory":"berry"}"#;
+        assert!(ctx.identities.set_guest(PlayerId(2), engine_core::players::PlayerIdentity::from_text("em", "lemon", look)));
+    });
+    harness.tap(KeyCode::Enter);
+    harness.steps(3, FRAME);
+    assert_eq!(worn(&harness, 0), [crate::constants::TONG_LEFT.path]);
+    assert_eq!(worn(&harness, 1), [crate::constants::TONG_RIGHT.path]);
+    let dressed = worn(&harness, 2);
+    assert_eq!((dressed.len(), dressed[0].as_str()), (2, crate::constants::TONG_RIGHT.path), "not the plain tong of that seat");
+    assert!(dressed[1].contains("berry"), "{dressed:?}");
+    assert_eq!(worn(&harness, 3), [crate::constants::TONG_RIGHT.path]);
+    assert!(harness.draws_text("EM") && harness.draws_text("P2"));
+
+    rules(&mut harness).winners = Some(vec![2]);
+    harness.steps(70, FRAME);
+    assert!(harness.draws_text("EM WINS!"));
+    harness.tap(KeyCode::Escape);
+    harness.steps(3, FRAME);
+    assert_eq!(harness.game().sheets.grips.held(), [crate::constants::TONG_LEFT.path], "the arena's outfits are let go with it");
+}
+
+#[test]
+fn whoever_takes_the_winners_seat_does_not_take_the_winners_tong() {
+    let mut harness = lobby(&[2]);
+    let who = engine_core::players::PlayerIdentity::from_text;
+    harness.context(|_, ctx| ctx.identities.set_guest(PlayerId(2), who("em", "lemon", r#"{"base":"ice","accessory":"berry"}"#)));
+    harness.tap(KeyCode::Enter);
+    rules(&mut harness).winners = Some(vec![2]);
+    harness.steps(2, FRAME);
+    let winner = worn(&harness, 2);
+    harness.context(|_, ctx| ctx.identities.set_guest(PlayerId(2), who("jo", "sky", r#"{"base":"candy","accessory":"bell"}"#)));
+    harness.steps(3, FRAME);
+    assert_eq!(worn(&harness, 2), winner);
+    assert!(harness.draws_text("EM") && !harness.draws_text("JO"));
+}
+
+/// The teams' lobby says who plays with whom by the letters on their badges.
+#[test]
+fn the_team_lobby_names_the_partners() {
+    let mut harness = lobby_for(Format::Teams, &[2]);
+    harness.context(|_, ctx| ctx.identities.set_guest(PlayerId(2), engine_core::players::PlayerIdentity::from_text("em", "", "")));
+    harness.step(FRAME, &[]);
+    assert!(harness.draws_text("P1 + EM play P2 + P4. The CPU plays every empty seat."));
+}
+
+/// A party's players wear what they chose, so its pause menu has a row for them too.
+#[test]
+fn a_pause_offers_the_profile() {
     let mut harness = in_a_match(&[1]);
-    let tongs = harness.game().arena.playing.as_ref().expect("a match is on").cast.tongs;
-    let plain = [crate::constants::TONG_LEFT, crate::constants::TONG_RIGHT].map(|spec| spec.path).map(|path| harness.game().sheets.grips.sheet(path).texture.id);
-    assert_ne!(plain[0], plain[1]);
-    let worn = tongs.map(|tong| harness.world().get::<Sprite>(tong).expect("a tong is drawn").texture_handle);
-    assert_eq!(worn, [plain[0], plain[1], plain[0], plain[1]]);
     harness.tap(KeyCode::Escape);
     harness.tap(KeyCode::ArrowDown);
     harness.tap(KeyCode::Enter);
-    assert!(harness.game().pause.settings_open());
-    assert!(!harness.game().wardrobe.as_ref().expect("the outfits load").is_open());
+    assert!(harness.game().wardrobe.as_ref().expect("the outfits load").is_open());
 }
 
 #[cfg(feature = "editor")]
@@ -355,4 +415,26 @@ fn a_badge_stays_with_its_tong_when_the_editors_camera_pans_and_zooms() {
     let zoomed = badge(&harness);
     let expected = dragged + (panned - dragged) * 1.1;
     assert!(zoomed.distance(expected) < 2.0, "the badge went from {panned} to {zoomed}, not to {expected}");
+}
+
+#[test]
+fn opening_profile_preserves_a_frozen_local_arena_carry() {
+    let mut run = in_a_match(&[1]);
+    run.use_phone(engine_core::test_support::PhoneScreen::Portrait);
+    run.step(FRAME, &[]);
+    let grip = run.control_for(GameAction::Action1);
+    run.finger(7, TouchPhase::Started, grip);
+    hand_patty(&mut run, 0);
+    run.step(FRAME, &[]);
+    assert!(rules(&mut run).is_holding(0));
+    run.tap(KeyCode::Escape);
+    run.tap(KeyCode::ArrowDown);
+    run.tap(KeyCode::Enter);
+    assert!(run.game().wardrobe.as_ref().unwrap().is_open());
+    run.finger(7, TouchPhase::Cancelled, grip);
+    run.step(FRAME, &[]);
+    assert!(rules(&mut run).is_holding(0));
+    run.tap(KeyCode::Escape);
+    assert!(!run.game().wardrobe.as_ref().unwrap().is_open());
+    assert!(rules(&mut run).is_holding(0));
 }

@@ -4,7 +4,10 @@ use engine_core::{players_menu::Entry, prelude::*};
 
 impl PongGame {
     pub(crate) fn human_seats(&self) -> [bool; 2] {
-        [true, self.settings.mode == GameMode::TwoPlayer]
+        match self.settings.mode {
+            GameMode::Arena => self.arena.seats.local_humans(),
+            _ => [true, self.settings.mode == GameMode::TwoPlayer],
+        }
     }
 
     pub(crate) fn open_players(&mut self, ctx: &mut GameContext, entry: Entry) {
@@ -13,11 +16,10 @@ impl PongGame {
         }
     }
 
-    /// Start the chosen mode, first asking whoever has no code or color yet. A party asks nobody.
+    /// Start the chosen mode, first asking whoever is at this machine and has no code or color yet.
     pub(crate) fn start_when_players_are_ready(&mut self, ctx: &mut GameContext) {
         let humans = self.human_seats();
-        let is_party = self.settings.mode == GameMode::Arena;
-        if is_party || self.wardrobe.as_mut().is_none_or(|players| players.ready_to_play(ctx, humans)) {
+        if self.wardrobe.as_mut().is_none_or(|players| players.ready_to_play(ctx, humans)) {
             self.start_match(ctx);
         }
     }
@@ -31,6 +33,10 @@ impl PongGame {
         self.dress_tongs(ctx);
         if update.begin {
             self.start_match(ctx);
+        }
+        // The match waits while someone changes, but the room does not: whoever leaves now has left.
+        if update.consumed && self.state == GameState::Arena {
+            self.arena.seats.update(ctx.input, ctx.players, false);
         }
         update.consumed
     }

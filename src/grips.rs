@@ -316,9 +316,10 @@ impl PongGame {
     pub(crate) fn dress_tongs(&mut self, ctx: &mut GameContext) {
         let Some(players) = &self.wardrobe else { return };
         let worn = [0, 1].map(|index| *players.equipped(index));
-        // The arena's tongs are plain, and the two outfits wait behind it.
-        let wanted = if self.arena.is_playing() { [Look::CANDY, Look::ICE] } else { worn };
+        // While the arena is on, the board's own two tongs wait behind it unseen.
+        let wanted = if self.arena.is_playing() { self.arena_looks(ctx.identities).to_vec() } else { worn.to_vec() };
         self.sheets.grips.hold(ctx.assets, wanted);
+        self.dress_arena(ctx.world, ctx.identities);
         for (paddle, look) in [self.playfield.left_paddle, self.playfield.right_paddle].into_iter().zip(worn) {
             if let Some(sprite) = paddle.and_then(|entity| ctx.world.get_mut::<Sprite>(entity)) {
                 sprite.texture_handle = self.sheets.grips.sheet(look.tong).texture.id;

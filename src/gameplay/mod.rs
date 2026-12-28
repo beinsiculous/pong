@@ -46,7 +46,7 @@ impl PongGame {
             self.debug_colliders = !self.debug_colliders;
         }
 
-        if matches!(self.state, GameState::Serving | GameState::Playing) && self.pause_holds(ctx) {
+        if matches!(self.state, GameState::Serving | GameState::Playing) && self.pause_holds(ctx, self.classic_seats()) {
             return;
         }
 
@@ -87,9 +87,12 @@ impl PongGame {
     /// The pause gate: whether the rest of this frame belongs to the pause menu. While it is up the
     /// whole match is frozen — no physics step, no input, no timers; the overlay is drawn in the
     /// UI pass.
-    pub(crate) fn pause_holds(&mut self, ctx: &mut GameContext) -> bool {
-        self.pause.offer_players(self.state != GameState::Arena);
-        let action = self.pause.update_with_settings(ctx);
+    fn classic_seats(&self) -> usize {
+        if self.settings.mode == GameMode::TwoPlayer { CLASSIC_SEATS } else { 1 }
+    }
+
+    pub(crate) fn pause_holds(&mut self, ctx: &mut GameContext, capacity: usize) -> bool {
+        let action = self.pause.update_for_match(ctx, capacity);
         if self.pause.take_players_request() {
             self.open_players(ctx, engine_core::players_menu::Entry::Pause(self.human_seats()));
         }
