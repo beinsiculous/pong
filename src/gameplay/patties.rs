@@ -2,7 +2,9 @@
 //! each tells it only how he moves and whether he is held, and the change since last frame says
 //! whether he was grabbed, thrown or bounced.
 
+use ecs::{ComponentMeta, DeriveComponentMeta};
 use engine_core::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use crate::constants::FLUNG_SPEED;
 use crate::types::*;
@@ -11,11 +13,17 @@ use crate::types::*;
 const STRAIGHT_ON: f32 = 0.995;
 
 /// How a patty moves in one frame, kept on him to compare the next with.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, DeriveComponentMeta)]
 pub(crate) struct PattyMotion {
     /// The seat that holds him.
     pub(crate) holder: Option<usize>,
     pub(crate) velocity: Vec2,
+}
+
+/// The editor puts back only the components it knows when Play stops, and a patty without his
+/// motion never reacts again.
+pub(crate) fn register_patty_motion() {
+    ecs::register_components(|registry| registry.register_transient::<PattyMotion>());
 }
 
 impl PattyMotion {
@@ -84,6 +92,20 @@ mod tests {
     const STOLEN: PattyMotion = PattyMotion { holder: Some(1), velocity: Vec2::ZERO };
     const fn loose(x: f32, y: f32) -> PattyMotion {
         PattyMotion { holder: None, velocity: Vec2::new(x, y) }
+    }
+
+    #[test]
+    fn a_patty_still_reacts_after_the_editor_stops_a_play_session() {
+        let mut harness = engine_core::test_support::GameHarness::new(PongGame::default(), GameConfig::new("patties"));
+        let patty = harness.context(|game, _| game.balls.all()[0]);
+        let before_play = editor::world_snapshot::WorldSnapshot::capture(harness.world());
+        assert_eq!(before_play.loss_warning(), None);
+
+        harness.context(|_, ctx| {
+            before_play.restore(ctx.world);
+            act_out(ctx.world, patty, HELD);
+            assert_eq!(ctx.world.get::<ClipStateMachine>(patty).unwrap().state(), PATTY_GRABBED);
+        });
     }
 
     #[test]

@@ -100,6 +100,7 @@ impl Game for PongGame {
     }
 
     fn init(&mut self, ctx: &mut GameContext) {
+        crate::gameplay::register_patty_motion();
         // Resolve against the configured asset base so the same relative
         // path works natively (game dir) and on the web (VFS keys).
         let font_path = std::path::Path::new(ctx.assets.base_path()).join("fonts/font.ttf");

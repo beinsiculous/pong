@@ -269,9 +269,8 @@ and the telemetry. The constants are in `src/constants.rs`, the tests in
   rebuilding and installation through the engine's save API.
 
 - The build with the player creator and the twin sticks is `/games/tong/v23/`; the next is v24. The
-  next editor build uses `/playground/pong/v12/`. Studio keeps
-  the published editor and its original assets together until a separate
-  editor rollout. Keep the previous playable version for rollback. The checks in
+  editor is `/playground/pong/v12/`; its next build is v13. A component of the game's own that a
+  patty or tong carries must be registered, as `PattyMotion` is, or the editor drops it on Stop. Keep the previous playable version for rollback. The checks in
   `src/web_entry.rs` must agree for every later release.
 
 ## Work tracking

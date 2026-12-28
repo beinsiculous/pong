@@ -17,6 +17,8 @@ engine_core = { path = "../../insiculous_2d/crates/engine_core", features = ["pl
 editor_integration = { path = "../../insiculous_2d/crates/editor_integration", optional = true }
 # The engine's version, so both name the same Vec2; its Cargo.toml says why it is not the newest.
 glam = { version = "0.33.7", features = ["serde"] }
+ecs = { path = "../../insiculous_2d/crates/ecs" }
+serde = { version = "1", features = ["derive"] }
 log = "0.4"
 
 [dev-dependencies]

@@ -16,7 +16,7 @@ mod patties;
 mod scoring;
 
 pub(crate) use jaws::drive_tong;
-pub(crate) use patties::{act_out, settle, PattyMotion};
+pub(crate) use patties::{act_out, register_patty_motion, settle, PattyMotion};
 
 use engine_core::prelude::*;
 use crate::constants::*;
