@@ -270,7 +270,7 @@ and the telemetry. The constants are in `src/constants.rs`, the tests in
 
 - The build with the player creator and the twin sticks is `/games/tong/v23/`. v24 adds outfits, letters
   and colors in the arena, and v25 adds independent movement and aim. v26 says what letters are for and names each color. The next game build is v27. The
-  editor is `/playground/pong/v12/`; its next build is v13. A component of the game's own that a
+  editor is `/playground/pong/v13/`; its next build is v14. A component of the game's own that a
   patty or tong carries must be registered, as `PattyMotion` is, or the editor drops it on Stop. Keep the previous playable version for rollback. The checks in
   `src/web_entry.rs` must agree for every later release.
 
