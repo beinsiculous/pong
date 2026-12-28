@@ -457,7 +457,7 @@ fn hold_mode_gamepad_disconnect_respects_overlapping_space_handoff() {
         InputEvent::GamepadDisconnected(0),
         InputEvent::KeyPressed(KeyCode::Space),
     ]);
-    assert!(before.game().tongs.left.held.is_none(), "disconnect before Space press creates a gap and throws");
+    assert!(before.game().tongs.left.held.is_none(), "disconnect before Space press creates a gap and drops the patty");
 }
 
 #[test]

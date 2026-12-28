@@ -47,6 +47,9 @@ pub(crate) struct SeatJawState {
     pub(crate) reengage_aim: Option<Vec2>,
     pub(crate) button_reengage: bool,
     pub(crate) pending_flick_throw: Option<Vec2>,
+    pub(crate) interrupted: bool,
+    pub(crate) latch_owner: PressOwner,
+    pub(crate) replacement_flick: Option<Vec2>,
 }
 
 pub(crate) struct ArenaMatch {
@@ -145,6 +148,30 @@ impl PongGame {
     fn leave_arena_match(&mut self, world: &mut World) {
         if let Some(played) = self.arena.playing.take() {
             played.cast.despawn(world);
+        }
+    }
+
+    pub(crate) fn drop_interrupted_arena_grips(&mut self, ctx: &GameContext) {
+        let Some(playing) = &mut self.arena.playing else { return };
+        for seat in 0..SEAT_COUNT {
+            playing.jaw_state[seat].interrupted = false;
+            let person = player(seat);
+            let latched = crate::menu::jaws_toggle(ctx.settings) && playing.rules.tongs[seat].is_gripping()
+                && !playing.jaw_state[seat].stick_closed;
+            if !self.arena.seats.is_present(person) || !lost_grip(&self.arena.seats, person, ctx, latched.then_some(playing.jaw_state[seat].latch_owner)) {
+                continue;
+            }
+            playing.jaw_state[seat] = SeatJawState { interrupted: true, ..Default::default() };
+            let tong = &mut playing.rules.tongs[seat];
+            if tong.is_gripping() {
+                tong.jaws = sim::Jaws::Open;
+            }
+            for patty in &mut playing.rules.patties {
+                if patty.state == (sim::PattyState::Held { seat }) {
+                    patty.state = sim::PattyState::Loose;
+                    patty.velocity = Vec2::ZERO;
+                }
+            }
         }
     }
 
@@ -255,6 +282,13 @@ impl PongGame {
     }
 }
 
+fn lost_grip(seats: &PartySeats, seat: PlayerId, ctx: &GameContext, latch: Option<PressOwner>) -> bool {
+    if seats.is_local(seat) && latch.is_some() {
+        return crate::interruption::grip_lost(ctx, seat, latch);
+    }
+    seats.hold_interrupted(seat, GameAction::Action1, ctx.input, ctx.players)
+}
+
 /// What the person in `seat` asks for. With the Toggle jaws setting, one press at this machine
 /// grips and the next throws; right-stick aiming always releases to throw.
 fn read_seat(
@@ -267,6 +301,25 @@ fn read_seat(
     ctx: &GameContext,
 ) -> SeatInput {
     let toggled = toggles && seats.is_local(seat);
+    if seats.is_local(seat) {
+        if let Some(owner) = ctx.players.last_press_owner(seat, GameAction::Action1, ctx.input) {
+            jaw_state.latch_owner = owner;
+        }
+    }
+    if jaw_state.interrupted {
+        let (press, flick) = ctx.players.replacement_presses(seat, GameAction::Action1, ctx.input, seats.is_local(seat));
+        jaw_state.replacement_flick = flick.map(|aim| Vec2::from(aim).normalize_or_zero());
+        jaw_state.stick_reengage = seats.is_aim_hold_active(seat, ctx.input, ctx.players);
+        jaw_state.button_reengage = (toggled && press) || seats.is_active(seat, GameAction::Action1, ctx.input, ctx.players);
+        return SeatInput { steer: seats.movement(seat, ctx.input, ctx.players), ..Default::default() };
+    }
+    if let Some(aim) = jaw_state.replacement_flick.take() {
+        jaw_state.pending_flick_throw = Some(aim);
+        jaw_state.stick_closed = true;
+        return SeatInput {
+            steer: seats.movement(seat, ctx.input, ctx.players), aim, grip_pressed: true, grip_held: true,
+        };
+    }
     let committed_flick_aim = jaw_state.pending_flick_throw.take();
     let button_down = seats.is_active(seat, GameAction::Action1, ctx.input, ctx.players);
     let was_button_down = seats.was_active(seat, GameAction::Action1, ctx.input, ctx.players);
@@ -354,6 +407,9 @@ fn read_seat(
     let hold_open_flick = !toggled && !gripping && stick_closing && !stick_down;
     let scheduling_open_flick = hold_open_flick
         || toggle_open_replay.is_some_and(|(_, flick)| flick);
+    let release_aim = || seats.fresh_release_aim(
+        seat, crate::controls::AIM, crate::jaw::JAW_AXIS_DEAD_ZONE, ctx.input, ctx.players,
+    );
     let current_aim = seats.aim(
         seat,
         crate::controls::AIM,
@@ -383,8 +439,7 @@ fn read_seat(
                 if open_aim != Vec2::ZERO {
                     open_aim
                 } else if replay.first_stick_open {
-                    seats
-                        .release_aim(seat, ctx.input, ctx.players)
+                    release_aim()
                         .unwrap_or(Vec2::ZERO)
                 } else {
                     Vec2::ZERO
@@ -411,9 +466,9 @@ fn read_seat(
                     )
                 })
                 .filter(|vector| *vector != Vec2::ZERO)
-                .or_else(|| seats.release_aim(seat, ctx.input, ctx.players))
+                .or_else(release_aim)
         } else {
-            release_hold_aim.or_else(|| seats.release_aim(seat, ctx.input, ctx.players))
+            release_hold_aim.or_else(release_aim)
         };
         flick_release_aim
             .filter(|vector| *vector != Vec2::ZERO)
@@ -431,8 +486,7 @@ fn read_seat(
     } else if deferred_active || deferred_button {
         deferred_aim.unwrap_or(Vec2::ZERO)
     } else if stick_released && !stick_down {
-        seats
-            .release_aim(seat, ctx.input, ctx.players)
+        release_aim()
             .unwrap_or(Vec2::ZERO)
     } else {
         Vec2::ZERO

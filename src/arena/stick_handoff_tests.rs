@@ -1,7 +1,7 @@
 //! Arena tests for mid-flick Toggle Grip presses and Hold-mode release aim ordering.
 
 use super::sim::PattyState;
-use super::tests::{in_a_match, rules, FRAME};
+use super::tests::{hand_patty, in_a_match, rules, FRAME};
 use super::*;
 use engine_core::test_support::{GameHarness, InputEvent};
 
@@ -446,4 +446,52 @@ fn arena_hold_mode_centered_stick_throws_along_held_arrow_up_on_lift() {
     assert!(!rules(&mut harness).is_holding(0));
     let velocity = rules(&mut harness).patties[0].velocity;
     assert!(velocity.y > 0.0 && velocity.x.abs() < 1.0, "expected +Y throw, got {velocity:?}");
+}
+
+#[test]
+fn centered_guest_keeps_the_last_button_aim_and_drops_on_disconnect() {
+    let axes = |action_mask, aim_x| InputEvent::RemotePlayerAxesUpdated {
+        player: PlayerId(1), action_mask, move_x: 0.0, move_y: 0.0, aim_x, aim_y: 0.0,
+    };
+    for disconnect in [false, true] {
+        let mut harness = in_a_match(&[1]);
+        hand_patty(&mut harness, 1);
+        harness.step(FRAME, &[axes(REMOTE_ACTION_AIM_HOLD, 1.0)]);
+        harness.step(FRAME, &[axes(REMOTE_ACTION_AIM_HOLD, 0.0)]);
+        harness.step(FRAME, &[axes(REMOTE_ACTION_AIM_HOLD | REMOTE_ACTION_CUSTOM[3], 0.0)]);
+        harness.step(FRAME, &[axes(REMOTE_ACTION_AIM_HOLD, 0.0)]);
+        harness.step(FRAME, &[]);
+        assert!(rules(&mut harness).is_holding(1));
+        harness.step(FRAME, &[if disconnect { InputEvent::RemotePlayerCleared(PlayerId(1)) } else { axes(0, 0.0) }]);
+        assert!(!rules(&mut harness).is_holding(1));
+        let velocity = rules(&mut harness).patties[0].velocity;
+        if disconnect {
+            assert_eq!(velocity, Vec2::ZERO);
+        } else {
+            assert!(velocity.y > 0.0 && velocity.x.abs() < 0.01, "{velocity:?}");
+        }
+    }
+}
+
+#[test]
+fn a_guest_can_flick_again_after_cancellation_then_yield_to_the_cpu() {
+    let mut run = in_a_match(&[1]);
+    let guest = PlayerId(1);
+    let axes = |action_mask, aim_y| InputEvent::RemotePlayerAxesUpdated {
+        player: guest, action_mask, move_x: 0.0, move_y: 0.0, aim_x: 0.0, aim_y,
+    };
+    hand_patty(&mut run, 1);
+    run.step(FRAME, &[axes(REMOTE_ACTION_AIM_HOLD, 1.0)]);
+    run.step(FRAME, &[
+        InputEvent::RemoteGripCancelled(guest), axes(REMOTE_ACTION_AIM_HOLD, 1.0), axes(0, 0.0),
+    ]);
+    assert!(!rules(&mut run).is_holding(1));
+    run.step(FRAME, &[]);
+    assert!(rules(&mut run).tongs[1].is_gripping());
+    run.step(FRAME, &[]);
+    assert!(!rules(&mut run).tongs[1].is_gripping());
+    run.step(FRAME, &[InputEvent::RemoteSeatsChanged { seat_mask: 0 }]);
+    run.steps((PARTY_SEAT_GRACE_SECONDS / FRAME) as usize + 2, FRAME);
+    assert!(!run.game().arena.seats.is_present(guest));
+    assert_eq!(run.input().remote_players().interrupted_actions(guest), 0);
 }

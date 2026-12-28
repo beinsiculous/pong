@@ -269,3 +269,264 @@ fn hold_mode_centered_stick_throws_along_held_arrow_up_on_lift() {
         "expected +Y throw, got {velocity:?}",
     );
 }
+
+#[test]
+fn lifting_a_centered_stick_keeps_the_aim_of_a_released_key() {
+    let mut run = phone_match(PhoneScreen::Landscape);
+    let position = run.game().tongs.left.target;
+    move_ball_to(&mut run, position + Vec2::X * crate::constants::GRIP_REACH);
+    let ball = run.game().balls.primary.expect("primary ball");
+    run.step(FRAME, &[remote_aim(REMOTE_ACTION_AIM_HOLD, 1.0, 0.0)]);
+    assert_eq!(run.game().tongs.left.held, Some(ball));
+    run.step(FRAME, &[remote_aim(REMOTE_ACTION_AIM_HOLD, 0.0, 0.0)]);
+    run.step(FRAME, &[InputEvent::KeyPressed(KeyCode::ArrowUp)]);
+    run.step(FRAME, &[InputEvent::KeyReleased(KeyCode::ArrowUp)]);
+    run.step(FRAME, &[]);
+    assert!(run.game().tongs.left.aim.y > 0.99);
+    run.step(FRAME, &[remote_aim(0, 0.0, 0.0)]);
+    assert!(run.game().tongs.left.held.is_none());
+    let velocity = run.world().get::<RigidBody>(ball).expect("ball body").velocity;
+    assert!(velocity.y > 0.0 && velocity.x.abs() < 1.0, "throw was {velocity:?}");
+}
+
+#[test]
+fn centered_touch_lift_respects_a_newer_key_in_both_jaw_modes() {
+    for mode in ["hold", "toggle"] {
+        let mut run = phone_match(PhoneScreen::Portrait);
+        run.context(|_, context| {
+            context.settings.set_custom_value("jaws", GameSettingValue::Text(mode.to_owned()));
+        });
+        let position = run.game().tongs.left.target;
+        move_ball_to(&mut run, position + Vec2::X * crate::constants::GRIP_REACH);
+        let ball = run.game().balls.primary.expect("patty");
+        let center = run.stick_bounds(true).expect("aim").center();
+        run.finger(2, TouchPhase::Started, center);
+        run.finger(2, TouchPhase::Moved, center + Vec2::X * 40.0);
+        run.step(FRAME, &[]);
+        assert_eq!(run.game().tongs.left.held, Some(ball));
+        run.finger(2, TouchPhase::Moved, center);
+        run.step(FRAME, &[]);
+        run.tap(KeyCode::ArrowUp);
+        run.step(FRAME, &[]);
+        assert!(run.game().tongs.left.aim.y > 0.99);
+        run.finger(2, TouchPhase::Ended, center);
+        run.step(FRAME, &[]);
+        let velocity = run.world().get::<RigidBody>(ball).expect("ball body").velocity;
+        assert!(velocity.y > 0.0 && velocity.x.abs() < 1.0, "{mode}: {velocity:?}");
+    }
+}
+
+#[test]
+fn cancelling_aim_drops_the_patty_without_a_shot_and_keeps_the_move_finger() {
+    for mode in ["hold", "toggle"] {
+        let mut run = phone_match(PhoneScreen::Landscape);
+        run.context(|_, context| {
+            context.settings.set_custom_value("jaws", GameSettingValue::Text(mode.to_owned()));
+        });
+        let position = run.game().tongs.left.target;
+        move_ball_to(&mut run, position + Vec2::X * crate::constants::GRIP_REACH);
+        let ball = run.game().balls.primary.expect("patty");
+        let center = run.stick_bounds(true).expect("aim").center();
+        let movement = run.stick_bounds(false).expect("move").center();
+        run.finger(1, TouchPhase::Started, movement);
+        run.finger(2, TouchPhase::Started, center);
+        run.finger(2, TouchPhase::Moved, center + Vec2::X * 40.0);
+        run.step(FRAME, &[]);
+        assert_eq!(run.game().tongs.left.held, Some(ball));
+        run.finger(1, TouchPhase::Moved, movement - Vec2::X * 50.0);
+        run.finger(2, TouchPhase::Cancelled, center);
+        run.step(FRAME, &[]);
+        assert!(run.game().tongs.left.held.is_none());
+        assert!(run.game().tongs.left.target.x < position.x);
+        let velocity = run.world().get::<RigidBody>(ball).expect("body").velocity;
+        assert_eq!(velocity, Vec2::ZERO, "{mode}");
+        run.finger(2, TouchPhase::Started, center);
+        run.step(FRAME, &[]);
+        assert!(!run.game().tongs.left.closed);
+    }
+}
+
+#[test]
+fn a_lost_seat_drops_a_carried_patty_without_launching_it() {
+    for clear in [true, false] {
+        let mut run = phone_match(PhoneScreen::Landscape);
+        let position = run.game().tongs.left.target;
+        move_ball_to(&mut run, position + Vec2::X * crate::constants::GRIP_REACH);
+        let ball = run.game().balls.primary.expect("patty");
+        run.step(FRAME, &[remote_aim(REMOTE_ACTION_AIM_HOLD, 1.0, 0.0)]);
+        assert_eq!(run.game().tongs.left.held, Some(ball));
+        if clear {
+            run.step(FRAME, &[InputEvent::RemotePlayerCleared(PlayerId::P1)]);
+        } else {
+            run.steps(32, FRAME);
+        }
+        assert!(run.game().tongs.left.held.is_none());
+        assert_eq!(run.world().get::<RigidBody>(ball).expect("body").velocity, Vec2::ZERO);
+    }
+}
+
+#[test]
+fn a_replacement_toggle_tap_after_a_disconnect_is_deferred_once() {
+    let mut run = phone_match(PhoneScreen::Landscape);
+    run.context(|_, ctx| crate::menu::choose_toggled_jaws(ctx.settings));
+    run.step(FRAME, &[remote_aim(REMOTE_ACTION_AIM_HOLD, 1.0, 0.0)]);
+    assert!(run.game().tongs.left.closed);
+    run.step(FRAME, &[
+        InputEvent::RemotePlayerCleared(PlayerId::P1),
+        InputEvent::KeyPressed(KeyCode::Space),
+        InputEvent::KeyReleased(KeyCode::Space),
+    ]);
+    assert!(!run.game().tongs.left.closed);
+    run.steps(2, FRAME);
+    assert!(run.game().tongs.left.closed);
+    assert!(!run.game().tongs.left.stick_closed);
+}
+
+#[test]
+fn a_neutral_toggle_guest_loses_the_latch_only_on_departure() {
+    let mut run = phone_match(PhoneScreen::Landscape);
+    run.context(|_, ctx| crate::menu::choose_toggled_jaws(ctx.settings));
+    run.step(FRAME, &[remote_aim(REMOTE_ACTION_1, 0.0, 0.0)]);
+    run.step(FRAME, &[remote_aim(0, 0.0, 0.0)]);
+    run.steps(32, FRAME);
+    assert!(run.game().tongs.left.closed);
+    run.step(FRAME, &[InputEvent::RemotePlayerCleared(PlayerId::P1)]);
+    assert!(!run.game().tongs.left.closed);
+}
+
+#[test]
+fn a_replacement_flick_after_an_interruption_closes_then_releases() {
+    for toggle in [false, true] {
+        let mut run = phone_match(PhoneScreen::Landscape);
+        if toggle {
+            run.context(|_, ctx| crate::menu::choose_toggled_jaws(ctx.settings));
+        }
+        run.step(FRAME, &[remote_aim(REMOTE_ACTION_AIM_HOLD, 1.0, 0.0)]);
+        run.step(FRAME, &[
+            InputEvent::RemotePlayerCleared(PlayerId::P1),
+            remote_aim(REMOTE_ACTION_AIM_HOLD, 0.0, 1.0),
+            remote_aim(0, 0.0, 0.0),
+        ]);
+        assert!(!run.game().tongs.left.closed);
+        run.step(FRAME, &[]);
+        assert!(run.game().tongs.left.closed);
+        assert_eq!(run.game().tongs.left.aim, Vec2::Y);
+        run.step(FRAME, &[]);
+        assert!(!run.game().tongs.left.closed);
+    }
+}
+
+#[test]
+fn returning_to_the_landing_point_after_a_long_drag_never_reverses_a_throw() {
+    for screen in [PhoneScreen::Portrait, PhoneScreen::Landscape] {
+        let mut run = phone_match(screen);
+        let position = run.game().tongs.left.target;
+        move_ball_to(&mut run, position + Vec2::Y * crate::constants::GRIP_REACH);
+        let center = run.stick_bounds(true).unwrap().center();
+        run.finger(2, TouchPhase::Started, center);
+        run.finger(2, TouchPhase::Moved, center - Vec2::Y * 80.0);
+        run.step(FRAME, &[]);
+        let ball = run.game().tongs.left.held.expect("carried after the long drag");
+        run.finger(2, TouchPhase::Moved, center);
+        run.step(FRAME, &[]);
+        assert_eq!(run.game().tongs.left.aim, Vec2::Y);
+        assert_eq!(run.game().tongs.left.held, Some(ball));
+        run.finger(2, TouchPhase::Ended, center);
+        run.step(FRAME, &[]);
+        assert!(run.world().get::<RigidBody>(ball).unwrap().velocity.y > 0.0);
+    }
+}
+
+#[test]
+fn rotation_pauses_only_local_matches() {
+    for guests in [0, 2] {
+        let mut run = phone_match(PhoneScreen::Landscape);
+        run.step(FRAME, &[InputEvent::RemoteSeatsChanged { seat_mask: guests }]);
+        run.use_phone(PhoneScreen::Portrait);
+        run.step(FRAME, &[]);
+        assert_eq!(run.game().pause.is_active(), guests == 0);
+    }
+}
+
+#[test]
+fn only_disconnect_of_the_latching_device_drops_a_toggle_carry() {
+    for pad in [false, true] {
+        let mut run = phone_match(PhoneScreen::Landscape);
+        run.context(|_, ctx| crate::menu::choose_toggled_jaws(ctx.settings));
+        let position = run.game().tongs.left.target;
+        move_ball_to(&mut run, position + Vec2::X * crate::constants::GRIP_REACH);
+        let (down, up) = if pad {
+            (InputEvent::GamepadButtonPressed(0, GamepadButton::A), InputEvent::GamepadButtonReleased(0, GamepadButton::A))
+        } else {
+            (InputEvent::KeyPressed(KeyCode::Space), InputEvent::KeyReleased(KeyCode::Space))
+        };
+        run.step(FRAME, &[down]);
+        run.step(FRAME, &[up]);
+        assert!(run.game().tongs.left.held.is_some());
+        run.step(FRAME, &[InputEvent::GamepadDisconnected(0)]);
+        assert_eq!(run.game().tongs.left.held.is_none(), pad);
+    }
+}
+
+#[test]
+fn a_centered_replacement_never_invents_a_direction_and_pause_discards_a_flick() {
+    for direction in [0.0, 1.0] {
+        let mut run = phone_match(PhoneScreen::Landscape);
+        run.step(FRAME, &[remote_aim(REMOTE_ACTION_AIM_HOLD, 1.0, 0.0)]);
+        run.step(FRAME, &[
+            InputEvent::RemotePlayerCleared(PlayerId::P1),
+            remote_aim(REMOTE_ACTION_AIM_HOLD, 0.0, direction),
+            remote_aim(0, 0.0, 0.0),
+        ]);
+        assert_eq!(run.game().tongs.left.replacement_flick.is_some(), direction > 0.0);
+        run.step(FRAME, &[InputEvent::KeyPressed(KeyCode::Escape)]);
+        assert!(run.game().pause.is_active());
+        assert!(run.game().tongs.left.replacement_flick.is_none());
+    }
+}
+
+#[test]
+fn a_new_button_after_latched_pad_loss_waits_one_frame() {
+    let mut run = phone_match(PhoneScreen::Landscape);
+    run.context(|_, ctx| crate::menu::choose_toggled_jaws(ctx.settings));
+    run.step(FRAME, &[InputEvent::GamepadButtonPressed(0, GamepadButton::A)]);
+    run.step(FRAME, &[InputEvent::GamepadButtonReleased(0, GamepadButton::A)]);
+    assert!(run.game().tongs.left.closed);
+    run.step(FRAME, &[
+        InputEvent::GamepadDisconnected(0),
+        InputEvent::KeyPressed(KeyCode::Space),
+        InputEvent::KeyReleased(KeyCode::Space),
+        InputEvent::GamepadDisconnected(1),
+    ]);
+    assert!(!run.game().tongs.left.closed);
+    run.step(FRAME, &[]);
+    assert!(run.game().tongs.left.closed);
+}
+
+#[test]
+fn rotating_during_a_carry_drops_before_pause() {
+    let mut run = phone_match(PhoneScreen::Landscape);
+    let position = run.game().tongs.left.target;
+    move_ball_to(&mut run, position + Vec2::X * crate::constants::GRIP_REACH);
+    let center = run.stick_bounds(true).unwrap().center();
+    run.finger(1, TouchPhase::Started, center);
+    run.finger(1, TouchPhase::Moved, center + Vec2::X * 80.);
+    run.step(FRAME, &[]);
+    let ball = run.game().tongs.left.held.unwrap();
+    run.use_phone(PhoneScreen::Portrait);
+    run.step(FRAME, &[]);
+    assert!(run.game().pause.is_active());
+    assert!(run.game().tongs.left.held.is_none());
+    assert_eq!(run.world().get::<RigidBody>(ball).unwrap().velocity, Vec2::ZERO);
+}
+
+#[test]
+fn switching_from_hold_to_toggle_keeps_the_departing_guests_ownership() {
+    let mut run = phone_match(PhoneScreen::Landscape);
+    run.step(FRAME, &[remote_aim(REMOTE_ACTION_1, 0., 0.)]);
+    run.context(|_, ctx| crate::menu::choose_toggled_jaws(ctx.settings));
+    run.step(FRAME, &[remote_aim(0, 0., 0.)]);
+    assert!(run.game().tongs.left.closed);
+    run.step(FRAME, &[InputEvent::RemotePlayerCleared(PlayerId::P1)]);
+    assert!(!run.game().tongs.left.closed);
+}

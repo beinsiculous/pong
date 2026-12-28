@@ -95,3 +95,33 @@ fn portrait_phone_score_stays_at_least_twelve_css_px_and_inside_the_view() {
     assert!(bounds.left() >= view.left() && bounds.right() <= view.right());
     assert!(bounds.top() >= view.top() && bounds.bottom() <= view.top() + 44.0);
 }
+
+#[test]
+fn opening_profile_retires_a_resting_move_finger_before_its_next_flick() {
+    let mut run = harness();
+    // The memory-only roster opens the storage warning instead of the full-screen creator.
+    let saved = engine_core::test_support::SavedPlayers::new("tong");
+    run.context(|game, context| {
+        let candy = game.sheets.grips.sheet(crate::constants::TONG_LEFT.path);
+        game.wardrobe = Some(crate::grips::load_for_roster(context, candy, saved.roster()));
+    });
+    run.use_phone(PhoneScreen::Landscape);
+    run.steps(3, FRAME);
+    let profile = run.ui_commands().iter().find_map(|command| match command {
+        DrawCommand::Text { data, .. } if data.text.contains("Profile") => {
+            Some(data.position + Vec2::new(4.0, data.height / 2.0))
+        }
+        _ => None,
+    }).expect("Profile on the title");
+    let movement = run.stick_bounds(false).expect("move stick").center();
+    run.finger(1, TouchPhase::Started, movement);
+    run.step(FRAME, &[]);
+    run.tap_window(profile);
+    assert!(run.game().wardrobe.as_ref().expect("wardrobe").is_open());
+    assert!(run.input().touches().contacts().is_empty(), "the opening frame retires the resting finger");
+    run.finger(1, TouchPhase::Moved, movement + Vec2::X * 50.0);
+    run.step(FRAME, &[]);
+    run.context(|_, context| {
+        assert_eq!(context.players.move_x(PlayerId::P1, context.input), 0.0);
+    });
+}

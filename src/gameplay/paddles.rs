@@ -26,7 +26,7 @@ fn human(ctx: &GameContext, player: PlayerId) -> Command {
     let aim = Vec2::from(ctx.players.aim(player, AIM, JAW_AXIS_DEAD_ZONE, ctx.input));
     let release_aim = ctx
         .players
-        .release_aim(player, ctx.input)
+        .fresh_release_aim(player, AIM, JAW_AXIS_DEAD_ZONE, ctx.input)
         .map(|pair| Vec2::from(pair).normalize_or_zero())
         .filter(|vector| *vector != Vec2::ZERO);
     let combined_release_aim = ctx
@@ -156,6 +156,8 @@ impl PongGame {
             };
             let control = self.tongs.get_mut(side);
             let previous = control.closed;
+            let interrupted = control.interrupted;
+            let replacement = control.replacement_flick.take();
             if !previous {
                 control.pending_flick_throw = None;
             }
@@ -320,6 +322,9 @@ impl PongGame {
                     control.aim = release_aim;
                 }
             }
+            if let Some(direction) = replacement {
+                control.aim = direction;
+            }
             let start = if control.observed == body {
                 control.target
             } else {
@@ -409,6 +414,26 @@ impl PongGame {
                 control.closed = (input.down && !control.blocked) || stick_closing;
                 if hold_open_flick {
                     control.pending_flick_throw = Some(control.aim);
+                }
+            }
+            if let Some(direction) = replacement.filter(|_| control.stunned <= 0.0) {
+                control.closed = true;
+                control.stick_closed = true;
+                control.pending_flick_throw = Some(direction);
+            }
+            if interrupted {
+                // A fresh press after a disconnect belongs to the next step, never a same-frame recatch.
+                let (press, flick) = ctx.players.replacement_presses(player_id, GameAction::Action1, ctx.input, true);
+                control.stick_reengage = input.stick_down;
+                control.button_reengage = input.down || (jaws_toggle && press);
+                control.replacement_flick = flick.map(|aim| Vec2::from(aim).normalize_or_zero());
+                control.closed = false;
+                control.stick_closed = false;
+                control.pending_flick_throw = None;
+            }
+            if !cpu && (control.button_reengage || (control.closed && !control.stick_closed)) {
+                if let Some(owner) = ctx.players.last_press_owner(player_id, GameAction::Action1, ctx.input) {
+                    control.latch_owner = owner;
                 }
             }
             grabs[index] = control.closed && !previous;

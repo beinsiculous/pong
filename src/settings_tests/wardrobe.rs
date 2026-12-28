@@ -361,3 +361,23 @@ fn the_wardrobe_the_site_reads_can_be_written() {
     std::fs::remove_dir_all(&folder).ok();
     written.expect("every listed sheet and clip");
 }
+
+#[test]
+fn a_departing_guest_cannot_keep_a_toggle_carry_in_profile() {
+    let mut run = in_a_match();
+    run.context(|_, ctx| crate::menu::choose_toggled_jaws(ctx.settings));
+    run.step(FRAME, &[KeyPressed(KeyJ)]);
+    run.steps(23, FRAME);
+    let guest = |action_mask| RemotePlayerUpdated { player: PlayerId::P2, action_mask, move_x: 0., move_y: 0. };
+    run.step(FRAME, &[KeyReleased(KeyJ), guest(REMOTE_ACTION_1)]);
+    assert!(run.game().tongs.right.held.is_some());
+    run.step(FRAME, &[guest(0), KeyPressed(Escape)]);
+    run.step(FRAME, &[KeyReleased(Escape)]);
+    run.tap(ArrowDown);
+    run.tap(Enter);
+    assert!(run.game().wardrobe.as_ref().unwrap().is_open());
+    assert!(run.game().tongs.right.held.is_some());
+    run.step(FRAME, &[RemotePlayerCleared(PlayerId::P2)]);
+    assert!(run.game().tongs.right.held.is_none());
+    assert!(!run.game().tongs.right.closed);
+}

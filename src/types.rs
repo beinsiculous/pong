@@ -56,6 +56,9 @@ pub(crate) struct TongControl {
     /// Aim saved when a single-frame flick closes open jaws so the next frame throws along that
     /// aim even if a new stick hold begins before the frame runs.
     pub(crate) pending_flick_throw: Option<Vec2>,
+    pub(crate) interrupted: bool,
+    pub(crate) latch_owner: PressOwner,
+    pub(crate) replacement_flick: Option<Vec2>,
     /// Seconds left after a knock in which the jaws cannot close.
     pub(crate) stunned: f32,
     /// How it slides meanwhile, whatever its player steers.
@@ -81,6 +84,9 @@ impl TongControl {
             reengage_aim: None,
             button_reengage: false,
             pending_flick_throw: None,
+            interrupted: false,
+            latch_owner: PressOwner::Local,
+            replacement_flick: None,
             stunned: 0.0,
             recoil: Vec2::ZERO,
             hesitation: 0.0,

@@ -9,7 +9,10 @@ use engine_core::prelude::{hash_u32, ChaosMode};
 use glam::Vec2;
 
 use crate::constants::{BALL_RADIUS, GRATE_HEIGHT, GRIP_REACH, PADDLE_H, PADDLE_W, STEAL_GRACE};
-use crate::knock::{knock_direction, nearest_on_line, recoil, TongBody, KNOCK_STUN_SECONDS};
+use crate::knock::{knock_direction, recoil, TongBody, KNOCK_STUN_SECONDS};
+
+#[path = "bounces.rs"]
+mod bounces;
 
 pub(crate) const SEAT_COUNT: usize = 4;
 /// The points that win, for a player or for a team.
@@ -489,68 +492,6 @@ impl Arena {
         let angle = (least + self.roll() * (most - least)) * if self.roll() < 0.5 { 1.0 } else { -1.0 };
         let direction = OUTWARD[self.served] * angle.cos() + along(self.served) * angle.sin();
         Patty { velocity: direction * self.paced(RALLY_SPEED), state: PattyState::Loose, ..Patty::serving(0.0) }
-    }
-
-    /// A shut tong is a bat, whether or not it holds the other patty. Open ones let a patty through.
-    fn bounce_off_tongs(&mut self, patty: &mut Patty, events: &mut Vec<ArenaEvent>) {
-        for seat in 0..SEAT_COUNT {
-            let tong = self.tongs[seat];
-            if !tong.body().closed {
-                continue;
-            }
-            let half = tong.aim * (PADDLE_H - PADDLE_W) / 2.0;
-            let nearest = nearest_on_line(patty.position, (tong.position - half, tong.position + half));
-            let gap = patty.position - nearest;
-            let reach = PADDLE_W / 2.0 + BALL_RADIUS;
-            if gap.length() >= reach {
-                continue;
-            }
-            let normal = gap.try_normalize().unwrap_or(tong.aim.perp());
-            patty.position = nearest + normal * reach;
-            let into = patty.velocity.dot(normal);
-            // A tong swung into a slow patty's back catches up with it without a bounce.
-            if into >= 0.0 {
-                continue;
-            }
-            let speed = (patty.velocity.length() * HIT_SPEED_UP).min(self.paced(MAX_PATTY_SPEED));
-            let bounced = (patty.velocity - 2.0 * into * normal).normalize_or(normal);
-            patty.fly(bounced * speed);
-            events.push(ArenaEvent::Batted { seat, position: patty.position });
-        }
-    }
-
-    fn bounce_off_rails(&mut self, patty: &mut Patty) {
-        let inside = patty.position.clamp(Vec2::splat(-PATTY_LIMIT), Vec2::splat(PATTY_LIMIT));
-        if inside == patty.position {
-            return;
-        }
-        let mut velocity = patty.velocity;
-        for axis in 0..2 {
-            if inside[axis] != patty.position[axis] && velocity[axis] * inside[axis] > 0.0 {
-                velocity[axis] = -velocity[axis];
-            }
-        }
-        patty.position = inside;
-        patty.velocity = self.keep_crossing(velocity);
-    }
-
-    /// `velocity` at the same speed, with at least [`LEAST_CROSS_SHARE`] of it along each axis.
-    fn keep_crossing(&mut self, velocity: Vec2) -> Vec2 {
-        let speed = velocity.length();
-        let least = speed * LEAST_CROSS_SHARE;
-        let roll = self.roll();
-        let widen = |amount: f32| {
-            if amount.abs() >= least {
-                amount
-            } else if amount != 0.0 {
-                least.copysign(amount)
-            } else if roll < 0.5 {
-                -least
-            } else {
-                least
-            }
-        };
-        Vec2::new(widen(velocity.x), widen(velocity.y)).normalize_or(Vec2::X) * speed
     }
 
     /// End the match once somebody has the points and the lead. Two patties can bring two seats

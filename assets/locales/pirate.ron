@@ -146,6 +146,8 @@ LocaleFile(
         "touch.back": "Tap to sail back",
         "touch.menu_back": "Menu turns tail",
         "touch.pads": "Port pad moves   /   starboard pad aims",
+        "touch.move": "Steer",
+        "touch.aim": "Aim & Snap",
         "touch.sticks": "Port tiller steers   /   starboard tiller aims & snaps",
         "touch.serve": "Move to sail",
 

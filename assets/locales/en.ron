@@ -144,6 +144,8 @@ LocaleFile(
         "touch.back": "Tap to go back",
         "touch.menu_back": "Menu goes back",
         "touch.pads": "Left pad moves   /   right pad aims",
+        "touch.move": "Move",
+        "touch.aim": "Aim & Grip",
         "touch.sticks": "Left stick moves   /   right stick aims & grips",
         "touch.serve": "Move to start",
 

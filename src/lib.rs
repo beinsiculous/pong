@@ -35,6 +35,7 @@ mod touch_stick_tests;
 #[cfg(test)]
 mod touch_tests;
 mod types;
+mod interruption;
 mod wardrobe;
 mod grips;
 mod player_labels;
@@ -162,6 +163,7 @@ impl Game for PongGame {
     fn update(&mut self, ctx: &mut GameContext) {
         self.frame_count = self.frame_count.wrapping_add(1);
         self.music.update(ctx);
+        self.drop_interrupted_grips(ctx);
 
         if self.update_players(ctx) {
             if self.pause.is_active() {

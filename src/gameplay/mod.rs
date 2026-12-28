@@ -116,12 +116,14 @@ impl PongGame {
                 control.stick_reengage = false;
                 control.button_reengage = false;
                 control.pending_flick_throw = None;
+                control.replacement_flick = None;
             }
             if let Some(playing) = &mut self.arena.playing {
                 for state in &mut playing.jaw_state {
                     state.stick_reengage = false;
                     state.button_reengage = false;
                     state.pending_flick_throw = None;
+                    state.replacement_flick = None;
                 }
             }
             // The frozen scene stays visible under the pause overlay, and

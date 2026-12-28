@@ -362,3 +362,12 @@ fn four_computers_always_finish_and_no_seat_is_favored() {
         assert!(knocks > 0);
     }
 }
+
+#[test]
+fn a_shut_tong_can_bat_a_patty_dropped_at_rest() {
+    let mut arena = carrying(Format::FreeForAll, 0);
+    arena.patties.push(loose(Vec2::new(-GRIP_REACH, 25.0), Vec2::ZERO));
+    let events = arena.step(FRAME, &only(0, HOLD));
+    assert!(matches!(events[..], [ArenaEvent::Batted { seat: 0, .. }]), "{events:?}");
+    assert!(arena.patties[1].velocity.y > 0.0);
+}
